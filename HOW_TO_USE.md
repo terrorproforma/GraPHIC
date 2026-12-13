@@ -8,7 +8,7 @@ This guide is written for **both humans and AI agents** so you can install, veri
 
 ---
 
-For **Studio and the five pretrained models**, go to [AI Twin and PIC validation](#ai-twin-and-pic-validation). For **local CUDA, Vertex AI or an SSH tunnel**, see [Studio PIC runs](#studio-pic-runs-from-a-local-desktop).
+New to Studio? [Install Studio](#ai-twin-and-pic-validation) → [Try a 60-step CPU run](#first-studio-run) → [Read the comparison](#read-the-comparison) → [Plan a GPU run](#plan-a-gpu-run).
 
 ## 1. Prerequisites
 
@@ -57,7 +57,11 @@ pip install -e ".[viz,test]"
 
 ### AI Twin and PIC validation
 
-The [GraPHIC package on PyPI](https://pypi.org/project/graphic-pic/) includes Studio, the CFT design builder and the model architectures. In a fresh Python 3.10+ environment on Linux, macOS or Windows PowerShell, install the wheel and download the [public v3 weights](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). No repository clone is required.
+Follow this tutorial to change one thruster setting, get a prediction from the five-model AI Twin and compare it with a particle-in-cell (PIC) simulation of **your edited design**. The first run works on a laptop without a GPU, cloud account or repository checkout. It tests the workflow. Scoring steady-state accuracy takes a longer run.
+
+#### Install and start Studio
+
+Use Python 3.10 or newer. If you need a fresh environment, run `python -m venv .venv` in your working directory. Activate it with `source .venv/bin/activate` on macOS or Linux, or `.\.venv\Scripts\Activate.ps1` in Windows PowerShell.
 
 ```bash
 python -m pip install --upgrade "graphic-pic[studio]"
@@ -65,15 +69,86 @@ graphic models download
 graphic studio --open
 ```
 
-For version 1.2.1, use `python -m pip install "graphic-pic[studio]==1.2.1"`. The [GitHub release](https://github.com/terrorproforma/GraPHIC/releases/tag/v1.2.1) includes the wheel, source archive and SHA-256 checksums.
+The first command installs [GraPHIC with PyTorch](https://pypi.org/project/graphic-pic/). The second verifies and installs the [159 MiB model bundle](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). Keep the terminal open while using [Studio](http://127.0.0.1:8765/). Next time, activate the same environment and run only `graphic studio --open`.
 
-For development, replace the first command with `python -m pip install -e ".[studio]"` from the root of a current checkout. The download and launch commands are the same.
+For development, replace the install command with `python -m pip install -e ".[studio]"` at the repository root. To reproduce version 1.2.2, use `python -m pip install "graphic-pic[studio]==1.2.2"`. The [GitHub release](https://github.com/terrorproforma/GraPHIC/releases/tag/v1.2.2) includes the wheel, source archive and SHA-256 checksums.
 
-**First check without cloud charges.** Open [Studio](http://127.0.0.1:8765/). Select `cv2_v3p_05`, wait for the five models to load and change the anode voltage. Open the settings next to **Stop** and select CFT/HEMPT, local CPU and quick mode. At Δt = 8 ps, a duration of 0.00048 µs gives 60 steps. Run PIC and open **Validation**. Expect the final transient readings and field maps. Percentage errors stay hidden until the run qualifies. This checks the workflow in a short run.
+#### First Studio run
 
-For a scriptable inference check, see the [Python example](surrogate-models/DATASET_CARD.md#quickstart-python-usage). The [model guide](surrogate-models/README.md#ai-twin-v3) lists the files and the [campaign guide](MDO/README.md#compare-a-cft-campaign-in-studio) covers importing existing results.
+Choose **Tutorial** in the top toolbar or press `?` outside a text field. The seven lessons stay beside the controls. Use the topic menu to jump to a step, **Full guide** to return here or **Esc** to close the tutorial. If you have unsaved work, use **Export Design JSON** before switching presets.
 
-The downloader checks the 159 MiB archive against a pinned SHA-256 before installing the model files. Running it again checks the installed files. The release contains two fine-tuned models, three trained from scratch, both sets of normalization statistics and the separate stability classifier. Training data and user runs stay out of the release. Restart Studio after installing weights.
+1. **Pick a baseline.** In **Design**, select `cv2_v3p_05` and choose **AI Twin v3**. Wait for **Ready** in the status bar. On a wide screen the device indicator should show **5/5 v3**. The first prediction loads the models and can take longer. If the Twin is unavailable, see [troubleshooting](#troubleshooting-the-twin).
+2. **Change one input.** In the left **Inspector → Operating**, enter `409` in the voltage field **Vₐ** and press Enter. Leave the other inputs alone. Wait for **Ready** again. The Twin recalculates automatically. Read the predicted thrust below the viewport and inspect **Pre-PIC Guard** for warnings. The guard flags potential problems before you spend time on PIC. A green verdict cannot guarantee convergence. This Twin covers CFT/HEMPT designs only.
+3. **Inspect the prediction.** In the dual view, the upper half shows electric potential (φ) and the lower half shows electron density on a log scale. Switch to **1:1 CAD** to inspect the geometry, then return to **Dual**. Use **Reset** only if you want to discard your edits.
+
+   ![At 409 V the Dual view shows potential above the centreline and electron density below it, with predicted thrust under the plots.](docs/studio/prediction.png)
+
+   At 409 V the five models predicted **6.74 ± 0.38 mN** in this example. Press `1` through `4` to change views. Drag to pan, scroll to zoom and press `F` to fit. To undo one edit later, double-click its parameter label.
+
+4. **Check the plan.** In tutorial step 4, **Prepare CPU settings** fills in the values below without starting the solver. To set them manually, open the drop-down immediately to the right of **Stop**.
+
+| PIC run setting | First run |
+| --- | --- |
+| Solver | Active 27D CFT/HEMPT |
+| Compute target | Local CPU |
+| Quick case | Checked |
+| Timestep Δt (ps) | `8` |
+| Duration (µs) | `0.00048` |
+| Steps per frame | Leave blank for Auto |
+
+5. **Confirm 60 total steps**, then click **Run PIC**. Studio saves all 27 inputs, the prediction and its uncertainty before starting the solver. **Live PIC** shows the simulation as it runs. A quick run may finish before you see a live frame.
+6. **Check the result.** The comparison opens automatically. In **Saved inputs**, verify that the **Run** column shows `409` V and that only one value differs from the preset. Look for **Pre-run Twin**, **60 steps** and **Transient**. A zero current or an empty plume this early can be normal.
+
+![The comparison for the same 409 V design shows a transient result, the saved Twin prediction, the last PIC readings and three field maps.](docs/studio/comparison.png)
+
+In this run, **Last PIC** showed **0.20 mN** after just 60 steps. The Twin predicts steady operation. Comparing that prediction to startup thrust would give a misleading error, so Studio leaves the score blank.
+
+#### Read the comparison
+
+Open **Compare** beside **Live PIC**, or select **Validation** in the right panel. Choose a result under **Run history**. The report uses the saved design even if you have since changed the editor.
+
+| What Studio shows | How to interpret it |
+| --- | --- |
+| **Transient** or **No steady-state score** | **Last PIC** shows available final readings or interval diagnostics. These may still reflect startup. A dash means unavailable. A large gap here cannot establish how accurate the steady-state prediction is. Studio withholds percentage scores and training episodes. |
+| **Pre-run Twin** | The prediction was captured before this simulation began. |
+| **Recomputed Twin** | Studio ran the model later on the archived inputs. Treat this as a retrospective check. |
+| **PIC only** | Measurements are available without a matching prediction. |
+| **Δ %** and **Within σ** | The run has paired performance values. A positive error means the Twin predicted too high, a negative error too low. For example, 6 mN predicted versus 8 mN in PIC gives −25%. |
+
+For a scored run, inspect thrust, specific impulse, anode efficiency, divergence, wall erosion and current. Studio computes Δ % as `100 × (Twin − PIC) / |PIC|`, leaving it undefined at zero PIC. **Within σ** means the difference is at most one standard deviation across the five models. Their spread can underestimate error and does not establish a calibrated confidence interval.
+
+In **Plasma fields**, switch between potential and log₁₀ electron density. Hover over a map to read both values at a shared location. The two source maps share a color scale. The **Twin − PIC** map shows where the prediction is higher (orange) or lower (blue). The 97 × 129 Twin grid is sampled at matching PIC coordinates, usually 49 × 65 on CUDA and 25 × 33 in CPU quick mode. Coarse PIC resolution can contribute to discrepancies. Use transient maps for visual inspection only.
+
+#### Save and reopen a design
+
+- **Before a run**, wait for **Ready** and use **Export Design JSON** in the editor to save your inputs and latest prediction. On narrow screens the button reads **Export**.
+- **After a run**, Studio keeps the report locally. Bookmark its comparison URL to reopen it with the same server and data directory. A localhost link points to your own machine. Use **Export report** to share a JSON copy.
+- **To make another version**, select the saved result and click **Load design**. Edit the restored inputs and launch another run. The original report stays in history.
+
+#### Plan a GPU run
+
+1. From a transient report, choose **Set up 15 µs run…**. This opens settings for a fresh simulation from step zero. You can inspect the plan and close it without starting a job.
+2. Choose **Local CUDA** or a configured [remote GPU](#studio-pic-runs-from-a-local-desktop). Local CPU runs are limited to 10,000 steps. Check that **Quick case** is off. Clear **Steps per frame** for automatic sampling, especially after a short test.
+3. At `8` ps and `15` µs, expect **1,875,000 steps**. Review the runtime estimate, guard warnings and compute target. For Vertex, use **Check access**, confirm the project and GPU, and review the cap in minutes. A low cap can end the run early. Increasing the cap allows more billable time.
+4. Start only when ready. **Vertex AI Spot launches are billable.** Choose **Review Spot GPU run…** and confirm only if you accept the displayed settings and the cost of running the job. Closing the browser leaves a running job active. **Stop** requests cancellation.
+
+**Read convergence.** A full run needs at least 10 µs for scoring. Studio compares mean thrust and current over the last two adjacent 2 µs windows and requires drift of at most 20% in each signal. It also checks outflow, plume sampling, erosion, field diagnostics and physical bounds. A 15 µs run can still fail these checks. Inspect the reason above the comparison table and the traces under **Convergence**. Passing the screen alone cannot establish physical convergence.
+
+For qualifying runs, Studio uses the post-ignition integrator with a plume transit delay for current. It samples exit momentum and net anode charge every 0.5 µs and at completion. Potential, densities and electron temperature are averaged over the final 1 µs. Ion velocities use the final state.
+
+#### Recover a Vertex result
+
+If the tab closed, first reopen Studio. The browser can reconnect while the local server is still running. If the server restarted, check **Compare → Run history** before launching another job.
+
+1. From localhost, select **Find Vertex runs** in the comparison panel. Studio reads the configured Cloud Storage bucket using local `gcloud` credentials.
+2. Pick the timestamp and job ID, then click **Open saved result**. Recovery checks the saved request and completed CFT frame. It never launches a GPU.
+3. Check the prediction label. Studio preserves a matching saved prediction when available. Otherwise it needs the Twin installed to recompute from the saved inputs. Legacy runs missing any of the 27 inputs cannot be matched safely. Recovered snapshots without convergence data remain unscored.
+
+#### Model files and local data
+
+The downloader checks the archive against a pinned SHA-256. Running it again verifies the installed files. The release contains two fine-tuned models, three trained from scratch, normalization statistics and a separate stability classifier. Training data and user runs stay separate. Restart Studio after installing weights.
+
+For programmatic use, see the [Python example](surrogate-models/DATASET_CARD.md#quickstart-python-usage), [model inventory](surrogate-models/README.md#ai-twin-v3) and [campaign import guide](MDO/README.md#compare-a-cft-campaign-in-studio).
 
 | Data | Wheel default | Editable checkout default |
 | --- | --- | --- |
@@ -84,25 +159,11 @@ The downloader checks the 159 MiB archive against a pinned SHA-256 before instal
 
 Here `~` means your user home directory. Set `GRAPHIC_HOME` to replace `~/.graphic` or the checkout’s `out/` directory. Set `GRAPHIC_STUDIO_DATA` to override only the `studio/` directory. Use consistent settings for download, launch, campaign import and training. Studio uses `--model-dir` when supplied. Otherwise it looks for `ai-twin-v3` under the data root and uses local training outputs directly under that root only when the bundle directory is absent.
 
-**Design and simulate.** Change a CFT/HEMPT design in the inspector. The Twin runs locally on CUDA, Apple MPS plus CPU, or CPU. Starting PIC freezes the exact 27 inputs, ensemble prediction, field grids and member spread before dispatch. Changing the editor later leaves this record intact. Without weights, PIC can still run and collect eligible data. The Twin does not cover SPT-100.
-
-**Compare a saved run.** Click **Compare** beside Live PIC or open **Validation**. A completed CFT run opens this view automatically. Select a run under **Run history**. The left inspector shows its saved inputs and highlights differences from the preset. The center shows the matching prediction, PIC readings and field maps. Copy the browser address to reopen that report on the same Studio server. **Load design** restores the inputs for editing. **Export report** downloads the comparison as JSON.
-
-**Read a short run.** Last PIC shows the final available thrust, current and plume potential. Older histories may only have interval diagnostics. These readings describe startup and can use different estimators than steady performance. Dashes mean unavailable data. Studio keeps these readings out of accuracy statistics and training. **Set up 15 µs run** restores the design and opens settings for a fresh full run. Check the GPU and runtime cap before starting. The estimate and optional cap adjustment do not launch a job.
-
-**Recover a cloud result.** From localhost, choose **Find Vertex runs**, pick a timestamp and job ID, then **Open saved result**. Studio reads the configured GCS bucket using local gcloud credentials. It checks the saved request and final CFT frame and opens the local record if one exists. If the original prediction is unavailable, Studio labels its new local inference **Recomputed Twin**. Legacy snapshots without all 27 inputs cannot be matched safely. Recovery never submits a GPU job.
-
-**Score a qualified run.** The performance table compares thrust, specific impulse, anode efficiency, divergence, erosion and current. Signed relative error is 100 × (Twin − PIC) / |PIC| and is undefined for zero PIC. Within σ means the absolute difference fits inside one standard deviation across the five models. Ensemble spread can underestimate error. It is not a calibrated confidence interval.
-
-The maps share a scale for the two sources and use a zero-centered scale for Twin minus PIC. They compare potential and log₁₀ electron density at common plasma nodes. The 97 × 129 Twin grid is sampled at matching PIC coordinates, usually 49 × 65 on CUDA and 25 × 33 in CPU quick mode. Hover to inspect values. Coarse PIC resolution can contribute to discrepancies.
-
-**Read convergence.** The worker samples exit momentum and net anode charge at 0.5 µs intervals and completion. At 8 ps, reaching 10 µs takes 1,250,000 steps, so use a GPU for this check. The default screening heuristic requires a completed, non-quick run of at least 10 µs, populated plume and exit, available erosion, valid potential and field diagnostics, and ≤20% change in mean thrust and current between the last two 2 µs windows, relative to the larger mean. It also excludes weak beams, current-floor values and efficiencies outside (0, 100]%. Passing this screen alone cannot establish physical convergence. Accepted runs use the campaign post-ignition integrator with plume transit delay for current. Field averages cover the final 1 µs for potential, densities and electron temperature. Ion velocities use the final state. Short runs display transient maps without scoring against steady-state targets.
-
 #### Run history and retraining
 
 Validation uses the latest qualified run per design and model bundle. [Imported campaigns](MDO/README.md#compare-a-cft-campaign-in-studio) have separate retrospective scores and never enter the training pool.
 
-Qualified new runs automatically save native-grid episodes in the Studio `episodes/` directory. Once there are at least three distinct designs, train and review a separate candidate.
+Qualified new runs automatically save native-grid episodes in the Studio `episodes/` directory. Vertex recovery does not add training episodes. Once there are at least three distinct designs, train and review a separate candidate.
 
 ```bash
 graphic models retrain --epochs 1 --device cpu
@@ -118,12 +179,12 @@ Replace `CANDIDATE_PATH` with the candidate path printed by the training command
 | `graphic models` is missing | Activate the environment where you installed Studio. Check `python -m graphic --version` and `python -m graphic models --help`. If needed, repeat the Studio install above. |
 | Studio shows “AI Twin unavailable” | Run `graphic models download` in the same Python environment, then restart the server. Check `torch_available` and `surrogate.checkpoints_present` at [local health](http://127.0.0.1:8765/api/health). |
 | Download or verification fails | Check access to the [release assets](https://github.com/terrorproforma/GraPHIC/releases/tag/ai-twin-v3). If installed files fail verification, move the reported `ai-twin-v3` directory aside and rerun the downloader. Keep any locally trained models separate. |
-| Validation shows no scores | Check the run status and the convergence reason. Short or interrupted runs cannot supply steady-state scores. A run without a frozen prediction cannot supply prediction errors. |
+| Validation shows no scores | Check the run status and the convergence reason. Short or interrupted runs cannot supply steady-state scores. Check for a matching Twin prediction and review the [comparison labels](#read-the-comparison). |
 | The campaign viewer is already using port 8765 | Run `graphic studio --port 8766 --open`. |
 
 ### Studio PIC runs from a local desktop
 
-Start `graphic studio` and open [Studio](http://127.0.0.1:8765/). Open the settings button next to **Stop**. Choose the solver and compute target, then enter **Δt in picoseconds** and **duration in microseconds**. An 8 ps timestep over 15 µs gives 1,875,000 steps. Studio rounds fractional counts up to the next whole step and shows the resulting duration. Leave **Steps per frame** empty for automatic sampling.
+Start `graphic studio` and open [Studio](http://127.0.0.1:8765/). Open the settings button next to **Stop**. Choose the solver and compute target, then enter **Δt in picoseconds** and **duration in microseconds**. Studio computes `steps = ceil(duration in µs × 1,000,000 / Δt in ps)` and shows the resulting duration. Leave **Steps per frame** empty for automatic sampling.
 
 - **Local CPU** supports short checks up to 10,000 steps. Start with the default 60-step quick case. **Local CUDA** requires a CUDA device visible to NVIDIA Warp. Apple MPS accelerates the AI Twin only.
 - **GCP · Vertex AI Spot** runs a new, billable single-GPU job on the project's existing Vertex infrastructure. Sign in with `gcloud auth login` and select **Check access** to check read access to Vertex and GCS. This check allocates no GPU and does not verify launch quota. Choose A100 or H100 and a runtime cap in minutes. Confirm the launch after reviewing the project and settings. Studio uses the project, bucket and pinned image from [the campaign launcher](MDO/gcp/campaign_launcher.py) in `us-central1`. Each job uploads the solver and design and writes the latest available field snapshot under `gs://<bucket>/studio/<job_id>/`. Existing campaigns are independent. Spot capacity can be interrupted. Studio does not automatically resubmit jobs.
@@ -136,7 +197,7 @@ graphic studio --gpu-port 18765
 
 For CFT on a Vertex A100, the wall estimate includes a rough allowance from one cold run of about 150 seconds for provisioning, 160 seconds for initial compilation and another 66 seconds at the first resampling step (2,000). Spot waits vary. Other targets show solver time only. The first estimate uses short local CPU measurements or a rough GPU reference of 135 steps/s from the warm portion of a short Studio CFT run on an A100. Machine, grid, particle population and sampling interval can change performance considerably. Later estimates use the latest completed run on that target with the same solver and quick setting. While running, Studio reports the worker's measured steps per second over up to eight frame intervals and divides remaining steps by that rate. Vertex startup, queue time and first-time CUDA compilation can take several minutes. Vertex samples the latest GCS frame every few seconds, so intermediate frames may be skipped.
 
-Refreshing Studio reattaches to a running job while the local server stays up. Closing a tab leaves the solver running. Use **Stop** to request cancellation. If your local server is lost, check the job ID in the Vertex console or run `gcloud ai custom-jobs list --region us-central1` and look for `graphic-studio-<job_id>`. **Export Design JSON** includes the run plan, remote ID and last received frame.
+For a missing result, [recover it in Studio](#recover-a-vertex-result). To check a remote job independently, look up its ID in the Vertex console or run `gcloud ai custom-jobs list --region us-central1` and look for `graphic-studio-<job_id>`. **Export Design JSON** includes the run plan, remote ID and last received frame.
 
 #### Studio API
 
@@ -154,8 +215,10 @@ Refreshing Studio reattaches to a running job while the local server stays up. C
 | `POST /api/sim/stop` | Request cancellation with `{"job_id":"<id>"}` |
 | `GET /api/validation` | List saved summaries |
 | `GET /api/validation?job_id=<id>` | Read the saved prediction and, after completion, the comparison report |
+| `POST /api/validation/vertex` | List Studio jobs with a saved request and snapshot in the configured bucket |
+| `POST /api/validation/recover` | Open or recover a completed Studio Vertex result with `{"job_id":"<id>"}` |
 
-Use `preset` for simulation requests and `preset_id` for predictions. Plan and start accept the same JSON. For a fixed step count, supply `steps`. For a physical duration, supply `duration_us` and exactly one of `dt_ps` or `dt_s`. Remote start, check and stop requests require local access with the `X-Studio-Cloud: 1` header. The following example previews 2,000 steps with `POST /api/sim/plan`. Sending it to `/api/sim/start` would incur cloud charges.
+Use `preset` for simulation requests and `preset_id` for predictions. Plan and start accept the same JSON. For a fixed step count, supply `steps`. For a physical duration, supply `duration_us` and exactly one of `dt_ps` or `dt_s`. Remote start, check, stop and Vertex recovery requests require local access with the `X-Studio-Cloud: 1` header. The following example previews 2,000 steps with `POST /api/sim/plan`. Sending it to `/api/sim/start` would incur cloud charges.
 
 ```json
 {"preset":"cv2_v3p_05","device":"vertex","gpu":"a100","timeout_min":10,"dt_ps":8,"duration_us":0.016}

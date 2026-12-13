@@ -71,6 +71,8 @@ def check_studio(twin: bool) -> None:
     try:
         html = get("/")
         assert b'id="paneValidation"' in html and b'data-mode="compare"' in html
+        assert b'id="btnTutorial"' in html and b'id="guideTopic"' in html
+        assert b'HOW_TO_USE.md#ai-twin-and-pic-validation' in html
         assert json.loads(get("/api/health"))["status"] == "ok"
         preset = "cv2_v3p_05"
         settings = {
