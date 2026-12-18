@@ -40,7 +40,7 @@ What can a bounded neural correction change in a plasma transport model?\par}
 {\sffamily\large\color{teal}A formal feasibility test for anomalous electron transport in cusped-field thrusters\par}
 \vspace{4pt}
 \key{Abstract.}
-A bound on a learned correction can rule out a proposed calibration target before training. We construct a three-parameter neural correction to the anomalous electron collision frequency in an axisymmetric particle-in-cell (PIC) solver. Lean~4 verifies that, for fixed local inputs, the corrected rate lies between one half and three halves of the baseline. This relative bound survives clipping and temporal relaxation under stated initial conditions. In six archived azimuthal-mode simulations, the analytic coefficient averaged to its floor of 0.008 at every stored node. The largest admissible mean on the same inputs is approximately 0.012. A density--field fluctuation diagnostic spans 0.03177 to 0.11589 globally. No allowed weights can close this gap by direct replay. Because the diagnostic discards sign, the discrepancy motivates a different measurement protocol. We demonstrate fitting and exact coefficient certification on a manufactured function and specify a prospective kinetic test. Predictive improvement remains unmeasured.
+A bound on a learned correction can rule out a proposed calibration target before training. We construct a three-parameter neural correction to the anomalous electron collision frequency in an axisymmetric particle-in-cell (PIC) solver. Lean~4 verifies that, for fixed local inputs, the corrected rate lies between one half and three halves of the baseline. This relative bound survives clipping and temporal relaxation under stated initial conditions. In six archived azimuthal-mode simulations, the analytic coefficient averaged to its floor of 0.008 at every stored node. The largest admissible mean on the same inputs is approximately 0.012. A density--field fluctuation diagnostic spans 0.03177 to 0.11589 globally. No allowed weights can close this gap by direct replay. Because the diagnostic discards sign, the discrepancy motivates a different measurement protocol. We demonstrate fitting and exact coefficient certification on a manufactured function and screen a signed kinetic pilot. Its force changed by \pilotForcePct\% between successive 80~ns windows, exceeding the 20\% tolerance. Predictive improvement remains unmeasured.
 
 \section{Why a bound can rule out a fit}
 In a magnetized discharge, azimuthal density fluctuations can correlate with the azimuthal electric field and alter the mean electron momentum balance~\cite{Lafleur2016PIC,Lafleur2016}. An axisymmetric calculation cannot resolve those fluctuations directly. Instead, an effective collision frequency represents their contribution to cross-field transport. In this setting a \emph{closure} is the rule that maps local plasma variables to that frequency.
@@ -55,7 +55,7 @@ We examine a local update in GraPHIC, an electrostatic PIC code. The trained cor
 
 \begin{center}
 \small\sffamily
-\begin{tabularx}{\linewidth}{@{}lX@{}}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
 \toprule
 \textbf{Evidence} & \textbf{Question it answers}\\
 \midrule
@@ -167,7 +167,7 @@ Using Noether 0.2.0~\cite{MoczNoether2026}, we checked four scalar real-arithmet
 We compared scalar JAX reference expressions with the NumPy update at 260 constructed Mach numbers and two relaxation settings. The maximum absolute difference in $\alpha$ over 520 evaluations was $5.55\times10^{-17}$. These tests share upstream diagnostics. Their scope ends before GPU compilation.
 
 \newpage
-\section{Prospective kinetic test}
+\section{Kinetic study design}
 \key{Measurement.}
 A periodic axial--azimuthal box with positive radial $B_r$ and axial forcing $E_z$ on electrons allows a signed comparison. Define
 \begin{equation}
@@ -190,17 +190,62 @@ Sampling & Two seeds per point, 320 ns per run, final 160 ns for estimation.\\
 Total & 42 planned runs, 3,584,000 solver steps, 14 base cases including holdouts.\\
 \bottomrule
 \end{tabularx}
-\captionof{table}{Prespecified numerical experiment. The 28 resolution checks stay outside the fit. Only a CPU startup check has been executed for the collection protocol.}
+\captionof{table}{Prespecified numerical experiment. The 28 resolution checks stay outside the fit.}
 \end{center}
 
 \key{Screening and sensitivity.}
-Before solving, check cell spacing against the Debye length and resonant wavelength, and check cadence against electron and ion time scales. Require opposing drag, sustained wave growth and a dominant azimuthal wavenumber between 0.5 and 3 times $\omega_{ce}/|E_z/B_r|$. Compare the mean force, drift and RMS field between the two tail halves. Differences above 20\% of the larger magnitude trigger rejection. These criteria can exclude physically interesting cases. Report all exclusions, paired refinement changes and variation between seeds. A rejected box may falsify the assumed drag description. It must not be silently replaced.
+Before solving, check cell spacing against the Debye length and resonant wavelength, and check cadence against electron and ion time scales. Require the mean drift to agree with $E_z/B_r$ within 20\% and to exceed 1~km/s in magnitude. Require opposing drag, a mean RMS field in the tail above 1.5 times the mean of the first eight samples and a dominant azimuthal wavenumber between 0.5 and 3 times $\omega_{ce}/|E_z/B_r|$. Compare the mean force, drift and RMS field between the two tail halves. Differences above 20\% of the larger magnitude trigger rejection. These criteria can exclude physically interesting cases. Report all exclusions, paired refinement changes and variation between seeds. A rejected box may falsify the assumed drag description. It must not be silently replaced.
 
 \key{Decision after fitting.}
 Compare excluded-point errors before and after clipping. Record how often the floor masks any improvement. If errors or resolution sensitivity overwhelm the effect, revisit the model family. The box experiment holds composition, density, temperature and magnetic field fixed, so it cannot establish generality across geometries. A subsequent coupled test must compare independent designs with matched initial conditions, tracing discharge current, thrust, transport, energy balance and runtime. Experimental measurements remain necessary.
 
+\newpage
+\section{Pilot result at Mach 300}
+The first base run used seed 106, $E_z=11.501$~kV/m and 131,072 electron--ion pairs. It completed 64,000 steps on an NVIDIA A100. We recorded one sample every 25 steps (125~ps). Half of the 2,560 samples fall in the 160~ns evaluation window.
+
+\begin{center}
+\pgfplotsset{pilot/.style={width=.93\linewidth,height=4.25cm,xmin=0,xmax=320,
+ xtick={0,40,80,120,160,200,240,280,320},axis line style={draw=rulegray},
+ tick style={draw=none},tick label style={font=\sffamily\small},ylabel style={font=\sffamily\small},
+ ymajorgrids=true,grid style={color=rulegray}}}
+\begin{tikzpicture}[trim axis left,trim axis right]
+\begin{axis}[pilot,ymin=5.8,ymax=11.5,ytick={6,7,8,9,10,11},ylabel={RMS $E_y$ (kV/m)},xticklabels=\empty]
+\fill[teal,opacity=.08] (axis cs:160,5.8) rectangle (axis cs:320,11.5);
+\draw[ink,dashed] (axis cs:240,5.8)--(axis cs:240,11.5);
+\addplot[thick,teal,no marks] coordinates {\pilotFieldPoints};
+\end{axis}
+\end{tikzpicture}\\[-2pt]
+\begin{tikzpicture}[trim axis left,trim axis right]
+\begin{axis}[pilot,ymin=-4.3,ymax=.1,ytick={-4,-3,-2,-1,0},ylabel={$R_y$ (N/m$^3$)},
+ xlabel={\sffamily Time (ns)}]
+\fill[teal,opacity=.08] (axis cs:160,-4.3) rectangle (axis cs:320,.1);
+\draw[ink,dashed] (axis cs:240,-4.3)--(axis cs:240,.1);
+\addplot[thick,rust,no marks] coordinates {\pilotForcePoints};
+\end{axis}
+\end{tikzpicture}
+\captionof{figure}{Mean RMS field and signed force in successive 5~ns bins. Shading marks the evaluation window. The dashed line separates its two halves. All screening tests use the original samples.}
+\end{center}
+\begin{center}
+\small\sffamily
+\begin{tabularx}{.98\linewidth}{@{}Xrrr@{}}
+\toprule
+\textbf{Quantity} & \textbf{160--240 ns} & \textbf{240--320 ns} & \textbf{Change}\\
+\midrule
+Signed force (N/m$^3$) & $\pilotForceEarly$ & $\pilotForceLate$ & \textcolor{rust}{\textbf{\pilotForcePct\%}}\\
+RMS field (kV/m) & $\pilotFieldEarly$ & $\pilotFieldLate$ & \pilotFieldPct\%\\
+Electron drift (km/s) & $\pilotDriftEarly$ & $\pilotDriftLate$ & \pilotDriftPct\%\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\key{Why the run was excluded.}
+The mean force opposed the drift in both windows, yet its change exceeded the 20\% limit. The mean RMS field over the final 160~ns was $\pilotGrowth$ times its mean over the first eight samples, below the required factor of 1.5. The dominant wavenumber was $\pilotWave$ times the resonance estimate, inside the specified band. A nearly constant electron drift therefore did not establish steady drag. We retained the full history and exported no rate.
+
+\key{Next test.}
+The rising field warrants a longer observation at the same operating point. A separate duration study with independent seeds could distinguish continued growth from a reproducible plateau. Such a test would supplement the original 320~ns record under the same screening criteria. One realization cannot establish the cause of the trend.
+
 \section{Conclusion}
-The same bound that limits a learned update can exclude a proposed calibration target before training. In these six runs that happens even at the smallest observed global diagnostic. The next empirical question is whether the signed wave force supports a positive, identifiable correction after numerical refinement.
+The same bound that limits a learned update can exclude a proposed calibration target before training. In these six runs that happens even at the smallest observed global diagnostic. In the first signed pilot the force was still changing. Whether a correction improves predictions on independent kinetic data remains open.
 
 \newpage
 \appendix

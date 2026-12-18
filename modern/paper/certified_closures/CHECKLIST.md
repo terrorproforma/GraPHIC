@@ -26,6 +26,8 @@ The analytic solver stays the default. A checked range is a mathematical result.
 - [x] Run a first local CPU check and verify that startup cannot produce a training label.
 - [x] Compile a manuscript with methods, reproducible preliminary results and limitations.
 - [x] Preflight [42 CUDA cases](../../scripts/plan_ecdi_study.py), reserving Mach 180 and 500 for evaluation.
+- [x] Run the Mach 300 base case with seed 106 on a Spot A100 and replay [all 2,560 samples](pilot/M300_seed106_base/evidence.json). The run completed and failed two screens. No rate was exported.
+- [ ] Before scaling up, test whether a longer observation produces a stable signed force at Mach 300. Keep the original 320 ns record and thresholds. Treat any extension as a separate duration study.
 - [ ] Collect accepted kinetic rows with independent seeds and verify mesh, timestep and tail sensitivity.
 - [ ] Compare the quantized fit with the unchanged analytic model on excluded cases.
 - [ ] Check CUDA replay and run paired coupled simulations. Evaluate transport, discharge current, thrust, energy residuals and runtime across held-out designs.
@@ -42,6 +44,6 @@ The analytic solver stays the default. A checked range is a mathematical result.
 | [Calibration control](control/fit.json) | Three learned amplitudes and an [exact certificate](control/Candidate.lean) | Manufactured polynomial, zero plasma training rows |
 | [Archive](archive_audit.json) | All six global diagnostics exceed the fixed-input ceiling | Unsigned fluctuation proxies, excluded from fitting |
 | [Classifier](../../formal/GraPHICFormal/StabilityGuard.lean) | Five released calibrated readouts verified | Applies to logits given hidden features |
-| [Study design](../../scripts/plan_ecdi_study.py) | 0 of 42 production jobs run | CPU smoke excluded. No CUDA results yet. |
+| [Study design](../../scripts/plan_ecdi_study.py) | 1 of 42 completed on CUDA, 1 rejected, 41 unrun | Signed force changed by 36.50% (limit 20%). Field growth was 1.289× (required >1.5×). |
 
 Count a kinetic result only after inspecting the rejection reasons, paired mesh and time changes, and seed spread. Preserve missing, rejected and failed results in the record. Do not promote the manufactured control.

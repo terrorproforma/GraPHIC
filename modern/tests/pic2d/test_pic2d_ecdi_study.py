@@ -3,7 +3,9 @@
 import json
 import shlex
 from collections import defaultdict
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from modern.scripts import plan_ecdi_study as study
@@ -75,11 +77,38 @@ def test_audit_rejections_and_mismatched_settings(tmp_path):
         "quick": False,
         "rejected": ["drift"],
     }
-    (folder / "evidence.json").write_text(json.dumps(evidence))
+    path = folder / "evidence.json"
+    path.write_text(json.dumps(evidence))
+    assert study.inspect_job(tmp_path, job)["status"] == "invalid"
+    # A complete but deliberately wave-free control should reproduce its rejection.
+    cfg = study.export.solver.ECDIConfig(**job["config"])
+    steps = np.arange(cfg.diagnostic_interval, cfg.steps + 1, cfg.diagnostic_interval)
+    control = SimpleNamespace(
+        config=cfg,
+        backend="warp-cuda",
+        time_s=steps * cfg.dt_s,
+        mean_vy_e_m_per_s=np.full(len(steps), cfg.applied_ez_v_per_m / cfg.b_r_t),
+        mean_friction_y_n_per_m3=np.zeros(len(steps)),
+        friction_force_n_per_m3=np.zeros(cfg.nz),
+        rms_ey_v_per_m=np.zeros(len(steps)),
+        dominant_ky_per_m=0.0,
+    )
+    path.unlink()
+    assert study.export.export_result(control, folder)
     result = study.summarize(tmp_path, plan)
     assert result["counts"] == {"missing": 41, "rejected": 1}
     assert result["fit_command"] is None
     assert study.inspect_job(tmp_path, {**job, "config": {}})["status"] == "invalid"
+    evidence = json.loads(path.read_text())
+    for changed in (
+        {"rejected": ["drift"]},
+        {"solver_sha256": "0" * 64},
+        {"time_s": []},
+        {"measurements": {**evidence["measurements"], "nu_resolved_s": 1}},
+    ):
+        path.write_text(json.dumps({**evidence, **changed}))
+        assert study.inspect_job(tmp_path, job)["status"] == "invalid"
+    path.write_text(json.dumps(evidence))
     (folder / "rows.jsonl").write_text("{}")
     assert study.inspect_job(tmp_path, job)["status"] == "invalid"
 

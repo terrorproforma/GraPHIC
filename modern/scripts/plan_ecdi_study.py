@@ -80,6 +80,30 @@ def plan() -> dict:
     }
 
 
+def _verify_rejection(evidence: dict) -> None:
+    """Count a rejected box only when its signed histories reproduce the decision."""
+    if any(evidence[key] != value for key, value in export._source_hashes().items()):
+        raise ValueError("solver, closure or exporter source digest mismatch")
+    cfg = export.solver.ECDIConfig(**evidence["config"])
+    p = export._parameters(cfg)
+    if export._resolution(cfg, p):
+        raise ValueError("planned case no longer meets resolution requirements")
+    measurements, reasons = export._measure(evidence, cfg, p)
+    if not reasons or reasons != evidence["rejected"]:
+        raise ValueError("recorded rejection differs from signed diagnostics")
+    for key, expected in (("parameters", p), ("measurements", measurements)):
+        saved = evidence[key]
+        if not isinstance(saved, dict) or saved.keys() != expected.keys():
+            raise ValueError(f"incomplete {key}")
+        for name, value in expected.items():
+            actual = saved[name]
+            if value is None:
+                if actual is not None:
+                    raise ValueError("rejected measurement with an inferred rate")
+            elif type(actual) not in (float, int) or not math.isclose(actual, value, rel_tol=1e-12):
+                raise ValueError(f"archived {name} disagrees with signed diagnostics")
+
+
 def inspect_job(root: Path, job: dict) -> dict:
     folder = root / job["name"]
     path = folder / "evidence.json"
@@ -95,12 +119,13 @@ def inspect_job(root: Path, job: dict) -> dict:
         if evidence["rejected"]:
             if rows.exists():
                 raise ValueError("rejected run with an exported row")
+            _verify_rejection(evidence)
             return {"status": "rejected", "reasons": evidence["rejected"]}
         row = export.row_from_evidence(path)
         if row["case_id"] != job["case_id"] or json.loads(rows.read_text()) != row:
             raise ValueError("row differs from recomputed evidence")
         return {"status": "accepted", "nu_resolved_s": row["nu_resolved_s"]}
-    except (ValueError, TypeError, KeyError, OSError) as exc:
+    except (ValueError, TypeError, KeyError, OSError, OverflowError) as exc:
         return {"status": "invalid", "reason": str(exc)}
 
 

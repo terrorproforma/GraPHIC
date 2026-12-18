@@ -1,9 +1,69 @@
-"""Generate the manuscript's figure coordinates from the audit and control receipts."""
+"""Generate the manuscript's figure coordinates from the archive, control and signed pilot."""
 import argparse
+import hashlib
 import json
+import math
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+
+PILOT_SHA256 = "6ad1ea5aa85e549c65faeae7418122c3b7cc186646fba29fa0da4c76a2e6ce92"
+sys.path.insert(0, str(HERE.parents[2]))
+sys.path.insert(0, str(HERE.parents[1] / "src"))
+
+
+def pilot_data() -> list[str]:
+    """Recompute the pilot screen and plot from the original signed samples."""
+    from modern.scripts import plan_ecdi_study as study
+
+    job = study.plan()["jobs"][18]
+    root = HERE / "pilot"
+    path = root / job["name"] / "evidence.json"
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != PILOT_SHA256:
+        raise ValueError("Pilot evidence digest mismatch")
+    record = study.inspect_job(root, job)
+    if record != {
+        "status": "rejected",
+        "reasons": [
+            "unstable signed friction across half-tail windows",
+            "no sustained wave growth over startup",
+        ],
+    }:
+        raise ValueError(f"Unexpected screen result for the recorded pilot: {record}")
+    ev = json.loads(data)
+    force = ev["mean_friction_y_n_per_m3"]
+    rms = ev["rms_ey_v_per_m"]
+    vy = ev["mean_vy_e_m_per_s"]
+    n = len(force)
+    if n != 2560 or ev["measurements"]["tail_samples"] != n // 2:
+        raise ValueError("Inconsistent pilot sampling")
+
+    def mean(values):
+        return math.fsum(values) / len(values)
+
+    lines = []
+    for key, values, scale in (("Force", force, 1), ("Field", rms, 1e-3), ("Drift", vy, 1e-3)):
+        a = mean(values[n // 2:3 * n // 4]) * scale
+        b = mean(values[3 * n // 4:]) * scale
+        delta = 100 * abs(b - a) / max(abs(a), abs(b))
+        precision = ".5f" if key == "Drift" else ".2f"
+        for label, value, fmt in (("Early", a, ".6g"), ("Late", b, ".6g"), ("Pct", delta, precision)):
+            lines.append(r"\def\pilot" + key + label + "{" + format(value, fmt) + "}")
+        if key == "Drift":
+            continue
+        points = " ".join(
+            f"({i / 8 + 2.5},{scale * mean(values[i:i+40]):.6g})"
+            for i in range(0, n, 40)
+        )
+        lines.append(r"\def\pilot" + key + "Points{" + points + "}")
+    growth = mean(rms[n // 2:]) / mean(rms[:8])
+    wave = ev["dominant_ky_per_m"] / ev["parameters"]["k_res_rad_m"]
+    lines.append(r"\def\pilotGrowth{" + f"{growth:.3f}" + "}")
+    lines.append(r"\def\pilotWave{" + f"{wave:.3f}" + "}")
+    return lines
 
 
 def render() -> str:
@@ -24,6 +84,7 @@ def render() -> str:
     for kind in ("baseline", "candidate"):
         value = model["test"][kind + "_ratio_rmse"]
         lines.append(r"\def" + "\\" + kind + "RMSE{" + f"{value:.5f}" + "}")
+    lines.extend(pilot_data())
     return "\n".join(lines) + "\n"
 
 
