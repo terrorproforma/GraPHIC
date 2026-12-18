@@ -2,8 +2,8 @@
 """Before-vs-After Formal Verification Audit for GraPHIC.
 
 Verifies the Lean 4 formal verification suite (`modern/formal/GraPHICFormal`)
-and empirically cross-checks every formally proved theorem against GraPHIC's
-actual production Python/CUDA implementations:
+and cross-checks selected identities numerically in four original modules.
+The ECDI, Twin and stability checks have separate source and parity tests.
 
   Pillar 1: Exact ECsim discrete energy conservation & mass-matrix SPD
             (`modern/src/cft_revival/pic2d/ecsim_exact.py`)
@@ -66,10 +66,10 @@ def audit_lean_project(rebuild_clean: bool = False) -> dict[str, Any]:
     env = _elan_env()
 
     lean_ver = subprocess.run(
-        ["lean", "--version"], capture_output=True, text=True, env=env, check=True
+        ["lean", "--version"], cwd=FORMAL_DIR, capture_output=True, text=True, env=env, check=True
     ).stdout.strip()
     lake_ver = subprocess.run(
-        ["lake", "--version"], capture_output=True, text=True, env=env, check=True
+        ["lake", "--version"], cwd=FORMAL_DIR, capture_output=True, text=True, env=env, check=True
     ).stdout.strip()
 
     if rebuild_clean:
@@ -160,7 +160,8 @@ def audit_lean_project(rebuild_clean: bool = False) -> dict[str, Any]:
             and len(sorry_hits) == 0
             and len(axiom_hits) == 0
             and len(disallowed_axioms) == 0
-            and len(theorem_axioms) == len(all_fqns)
+            and bool(all_fqns)
+            and set(theorem_axioms) == set(all_fqns)
         ),
     }
 

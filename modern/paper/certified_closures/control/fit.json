@@ -1,0 +1,70 @@
+{
+  "condition_number": 1.4539160929955952,
+  "denominator": 1024,
+  "held_out": [
+    "control-02",
+    "control-04",
+    "control-06",
+    "control-08",
+    "control-10",
+    "control-12",
+    "control-14",
+    "control-16",
+    "control-18",
+    "control-20",
+    "control-22",
+    "control-24",
+    "control-26",
+    "control-28",
+    "control-30",
+    "control-32",
+    "control-34",
+    "control-36",
+    "control-38",
+    "control-40",
+    "control-42",
+    "control-44",
+    "control-46",
+    "control-48",
+    "control-50",
+    "control-52",
+    "control-54",
+    "control-56",
+    "control-58",
+    "control-60",
+    "control-62"
+  ],
+  "mach_correction": [
+    1.0,
+    1.3525390625,
+    1.0,
+    0.6474609375,
+    1.0
+  ],
+  "mach_scale": 300.0,
+  "rows_sha256": "5f9ef251bd68d602553f35f0645adcff34b3de65471d3101a2c2171f402ed0db",
+  "source": "manufactured_control",
+  "test": {
+    "baseline_rate_rmse_s": 0.2103300885898859,
+    "baseline_ratio_rmse": 0.2103300885898859,
+    "candidate_rate_rmse_s": 0.04217715210519071,
+    "candidate_ratio_rmse": 0.04217715210519071,
+    "cases": 31,
+    "rows": 31
+  },
+  "ticks": [
+    1024,
+    1385,
+    1024,
+    663,
+    1024
+  ],
+  "train": {
+    "baseline_rate_rmse_s": 0.2070214798090688,
+    "baseline_ratio_rmse": 0.2070214798090688,
+    "candidate_rate_rmse_s": 0.04033306749158009,
+    "candidate_ratio_rmse": 0.04033306749158009,
+    "cases": 32,
+    "rows": 32
+  }
+}

@@ -1,0 +1,228 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.94in,headheight=22pt,headsep=9pt,footskip=26pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,newtxtext,newtxmath}
+\usepackage[scale=.93]{sourcesanspro}
+\usepackage{microtype,booktabs,tabularx,graphicx,pgfplots,fancyhdr,titlesec,caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{hyperref}
+\pgfplotsset{compat=1.18}
+\definecolor{ink}{HTML}{15344D}
+\definecolor{teal}{HTML}{00756D}
+\definecolor{rust}{HTML}{AC451B}
+\definecolor{rulegray}{HTML}{D4DFE4}
+\hypersetup{colorlinks=true,urlcolor=teal,citecolor=teal,linkcolor=teal,
+pdftitle={What can a bounded neural correction change in a plasma transport model?},
+pdfauthor={GraPHIC research draft}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\sffamily\small\bfseries\color{ink}GraPHIC \quad / \quad Kinetic plasma simulation}
+\fancyhead[R]{\sffamily\small\color{teal}Working paper \quad 18 December 2026}
+\fancyfoot[L]{\sffamily\small\color{ink}Bounded transport corrections\quad / \quad Preliminary results}
+\fancyfoot[R]{\sffamily\small\bfseries\thepage}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{rulegray}\leaders\hrule height .6pt\hfill}}
+\titleformat{\section}{\sffamily\Large\bfseries\color{ink}}{\thesection}{.7em}{}
+\titleformat{\subsection}{\sffamily\large\bfseries\color{teal}}{\thesubsection}{.6em}{}
+\titlespacing*{\section}{0pt}{11pt}{5pt}
+\titlespacing*{\subsection}{0pt}{8pt}{3pt}
+\captionsetup{font={small,sf},labelfont={bf,color=ink},singlelinecheck=false,hypcap=false}
+\setlength\parindent{0pt}\setlength\parskip{5.5pt}
+\setlength\abovedisplayskip{6pt}\setlength\belowdisplayskip{6pt}
+\setlength\bibsep{2pt}
+\newcommand{\clip}{\operatorname{clip}}
+\newcommand{\relu}{\operatorname{ReLU}}
+\newcommand{\mean}[1]{\left\langle #1\right\rangle}
+\newcommand{\key}[1]{{\sffamily\bfseries\color{teal}#1}}
+\input{results}
+\begin{document}
+\raggedbottom
+{\sffamily\bfseries\fontsize{24}{26}\selectfont\color{ink}
+What can a bounded neural correction change in a plasma transport model?\par}
+{\sffamily\large\color{teal}A formal feasibility test for anomalous electron transport in cusped-field thrusters\par}
+\vspace{4pt}
+\key{Abstract.}
+A bound on a learned correction can rule out a proposed calibration target before training. We construct a three-parameter neural correction to the anomalous electron collision frequency in an axisymmetric particle-in-cell (PIC) solver. Lean~4 verifies that, for fixed local inputs, the corrected rate lies between one half and three halves of the baseline. This relative bound survives clipping and temporal relaxation under stated initial conditions. In six archived azimuthal-mode simulations, the analytic coefficient averaged to its floor of 0.008 at every stored node. The largest admissible mean on the same inputs is approximately 0.012. A density--field fluctuation diagnostic spans 0.03177 to 0.11589 globally. No allowed weights can close this gap by direct replay. Because the diagnostic discards sign, the discrepancy motivates a different measurement protocol. We demonstrate fitting and exact coefficient certification on a manufactured function and specify a prospective kinetic test. Predictive improvement remains unmeasured.
+
+\section{Why a bound can rule out a fit}
+In a magnetized discharge, azimuthal density fluctuations can correlate with the azimuthal electric field and alter the mean electron momentum balance~\cite{Lafleur2016PIC,Lafleur2016}. An axisymmetric calculation cannot resolve those fluctuations directly. Instead, an effective collision frequency represents their contribution to cross-field transport. In this setting a \emph{closure} is the rule that maps local plasma variables to that frequency.
+
+A small network could modify this rule during each solver update. The first question is whether the family of permissible corrections can reach the measured quantity at all. A lower floor on transport can hide large changes in the raw rate. In addition, the commonly archived magnitude of a fluctuation correlation may include fluctuations that cancel in the signed force balance.
+
+\key{Prior work.}
+Jorns tested an inferred transport law on an excluded thruster~\cite{Jorns2018}. Marks and Jorns showed why a good fit to an empirical profile need not survive coupling to a discharge simulation~\cite{MarksJorns2023}. Axial--azimuthal benchmarking and reduced-order PIC provide complementary ways to study the missing dynamics~\cite{Charoy2019,Reza2022}. We draw on Noether's work on certified radiation flux limiters~\cite{MoczNoether2026} to ask which properties of a small correction admit machine checking.
+
+\key{Scope.}
+We examine a local update in GraPHIC, an electrostatic PIC code. The trained correction would act inside the solver. Studio's separate design surrogate predicts complete thruster performance before simulation. We treat its output checks separately in Appendix~A.
+
+\begin{center}
+\small\sffamily
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Evidence} & \textbf{Question it answers}\\
+\midrule
+Exact arithmetic & Which changes are allowed for any admissible weights?\\
+Archived fields & Could even the largest allowed change reach the proposed target?\\
+Manufactured function & Can the software fit, quantize and certify a known example?\\
+Prospective PIC study & Does the model improve prediction on excluded operating points?\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\newpage
+\section{A bounded model for the local rate}
+Let $B=|\mathbf B|$, $E_\perp=|E_rB_z-E_zB_r|/\max(B,B_{\min})$, and $c_s$ be the reference ion sound speed. For active xenon nodes the baseline uses
+\begin{align}
+ M &= \frac{E_\perp}{\max(B,B_{\min})\,c_s}, &
+ A &= \left[\clip_{[0,1]}\!\left(\frac{E_\perp}{\max(|\mathbf E|,E_{\min})}\right)\right]^p,\\
+ \nu_0 &= C\,\omega_{pi}\frac{M}{1+sM}\,A, &
+ \alpha_0 &= \clip_{[l,h]}\!\left(\frac{\nu_0}{\max(\omega_{ce},1\,\mathrm{s}^{-1})}\right).
+\end{align}
+Here $\omega_{pi}$ and $\omega_{ce}$ are the ion plasma and electron cyclotron angular frequencies. The implementation floors temperature at 0.5~eV and $c_s$ at 1~m/s. $C,s,p$ are nonnegative model parameters. For $p=0$ we take $A=1$. Nodes below the density or magnetic-field threshold use $l$. This is a configurable engineering model motivated by drift-instability physics~\cite{Lafleur2016}. Its parameters require independent validation.
+
+\subsection{A fixed ReLU basis with three free amplitudes}
+The scaled coordinate $u=4M/(M+300)$ maps $M\geq0$ into $[0,4)$. The scale places the internal knots at $M=100,300,900$, a design choice for the proposed sweep. Set $k_0=k_4=1$ and $1/2\leq k_j\leq3/2$ for $j=1,2,3$. With $d_j=k_{j+1}-k_j$ and $[x]_+=\max(x,0)$, the interpolant is
+\begin{equation}
+ f_k(u)=k_0+d_0[u]_+ + \sum_{j=1}^{3}(d_j-d_{j-1})[u-j]_+,
+ \qquad \nu_k=\nu_0 f_k(u).
+\end{equation}
+The NumPy and Warp evaluators interpolate adjacent knots. This is equivalent in exact arithmetic to a single hidden layer with four fixed rectified linear units. It preserves zero rates and the two endpoint multipliers. The solver uses the original analytic rule unless a correction is explicitly supplied.
+
+\subsection{Bounds under identical local inputs}
+Let $P(x)=\min(h,\max(l,x))$ with $0\leq l\leq h$. For $x\geq0$ and $q\in[1/2,3/2]$,
+\begin{equation}
+  \tfrac12 P(x)\ \leq\ P(qx)\ \leq\ \tfrac32 P(x).
+  \label{eq:clip}
+\end{equation}
+On each segment $f_k$ is a convex combination of adjacent amplitudes, so it supplies such a $q$. For the upper bound, use $qx\leq 3x/2$, $l\leq3l/2$ and $h\leq3h/2$ inside the monotone minimum and maximum. The lower bound follows by reversing the comparisons at scale $1/2$. Inactive nodes return the same floor. For relaxation $a_{t+1}=(1-r)a_t+r\alpha_t$, $0\leq r\leq1$, nonnegative coefficients preserve both inequalities by induction from initially bracketed states. The absolute range $[l,h]$ is invariant for any sequence starting in range.
+
+\key{What Lean checks.}
+The core suite checks 82 public theorems in Lean 4.36.0, including helper results. Its rational proofs cover the spline, pre-clamp rate, clipping and finite update sequences~\cite{Lean4}. The relative comparison requires the same input history and relaxation factor. Two coupled PIC trajectories may develop different fields, densities and masks. Equation~\eqref{eq:clip} imposes no such ratio on their thrust.
+
+\newpage
+\section{A feasibility test on six archived designs}
+The archive contains two groups of three cusped-field thruster designs. We excluded repeats of the same designs. Each simulation used a $32\times64$ meridional grid, azimuthal modes $0$ through $4$, 128,000 initial electron--ion pairs and 40,000 steps of 5~ps. Prescribed anomalous scattering was zero. We use 21 snapshots from 100 to 200~ns. These runs resolve a limited set of azimuthal modes over a short interval.
+
+The sign-off calculation evaluated the analytic model on the simulated moments with $C=0.22$, $s=0.5$, $p=1$ and $[l,h]=[0.008,0.16]$. It also stored an active-node diagnostic, expressed here with numerical floors in SI units,
+\begin{equation}
+ D=\clip_{[0,2]}\!\left(
+ \frac{|\mean{\delta n_e\,\delta E_\theta}_\theta|}
+ {\max(n_e\max(E_\perp,100),10^{12})}\right).
+\end{equation}
+The diagnostic is zero on inactive nodes. We average in time first and then weight by cylindrical node volume times mean density. The reconstruction uses $\bar n_e\geq10^{14}$~m$^{-3}$ and $B\geq\max(1\,\mathrm{mT},0.01 B_\mathrm{peak})$, consistent with the default launch settings and recorded summaries. The exit region additionally requires $z\geq0.7z_\mathrm{exit}$.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.88\linewidth,height=6.35cm,xmin=0,xmax=.132,ymin=.45,ymax=6.55,
+ axis line style={draw=rulegray},tick style={draw=none},tick label style={font=\sffamily\small},
+ xtick={0,0.02,0.04,0.06,0.08,0.10,0.12},xticklabel style={/pgf/number format/fixed,/pgf/number format/precision=2},
+ ytick={1,2,3,4,5,6},yticklabels/.expand once=\caseLabels,
+ ymajorgrids=true,grid style={color=rulegray},scaled x ticks=false,
+ legend style={font=\sffamily\small,draw=none,at={(.5,1.04)},anchor=south,legend columns=3,column sep=7pt},
+ xlabel={\sffamily Dimensionless coefficient or diagnostic magnitude}]
+\addplot[thick,rust,dashed] coordinates {(.012,.45) (.012,6.55)};
+\addlegendentry{Correction ceiling}
+\addplot[only marks,mark=*,mark size=2.7pt,teal] coordinates {\globalPoints};
+\addlegendentry{Global $D$}
+\addplot[only marks,mark=square*,mark size=2.5pt,ink] coordinates {\exitPoints};
+\addlegendentry{Exit-region $D$}
+\draw[ink,thin] (axis cs:.008,.45)--(axis cs:.008,6.55);
+\end{axis}
+\end{tikzpicture}
+\captionof{figure}{The solid line is the analytic floor (0.008). The dashed line is the largest permitted mean on unchanged inputs (approximately 0.012). Markers represent a different, unsigned diagnostic. Their separation tests the feasibility of fitting that particular target.}
+\end{center}
+
+\key{Result.}
+Every stored baseline node equals the float32 representation of 0.008. Equation~\eqref{eq:clip} survives time averaging and nonnegative spatial weights. Allowing an extra float32 step for storage gives an outward-rounded ceiling of 0.012000002. The global diagnostic ranges from 0.03176766 to 0.11589336. Even its smallest value is over 2.6 times the ceiling. A direct fit to this diagnostic is infeasible in the proposed family.
+
+The absolute value removes direction before averaging. A reversing force may yield a finite $D$ even when its signed mean vanishes. The archive also lacks simultaneous local $M$ and unclipped $\nu_0$. These findings preclude using the six summaries as rate labels or interpreting their ratios as errors in measured electron mobility.
+
+\newpage
+\section{What the implementation establishes}
+\subsection{Fitting and checking exact coefficients}
+For a positive baseline, let $y_i=\nu_{\mathrm{obs},i}/\nu_{0,i}$. We fit the three interior amplitudes by bounded least squares against $y_i$. Each operating point receives equal total weight across replicates. The fitter rejects rank-deficient training matrices. It rounds amplitudes to integer multiples of $1/1024$ and scores the rounded model on entire held-out operating points. The model receipt records the split, row digest, amplitudes and scores. A generated Lean theorem instantiates the rate inequality at those exact amplitudes. Changing one interior amplitude to $1600/1024$ correctly prevented certification.
+
+For a software control we used $y(x)=1+3x(1-x)(1-2x)$, where $x=u/4$. The 32 odd nodes of $i/64$, $i=1,\ldots,63$, trained the model. The remaining 31 even nodes tested interpolation. The fitted integer numerators were $(1024,1385,1024,663,1024)$. The root-mean-square ratio error on the excluded nodes was $\candidateRMSE$ compared with $\baselineRMSE$ for a unit multiplier. These are errors on a prescribed polynomial.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.96\linewidth,height=5.15cm,xmin=0,xmax=1,ymin=.52,ymax=1.48,
+ axis line style={draw=rulegray},tick style={draw=none},tick label style={font=\sffamily\small},
+ xtick={0,0.25,0.5,0.75,1},ytick={0.6,0.8,1,1.2,1.4},ymajorgrids=true,grid style={color=rulegray},
+ legend style={font=\sffamily\small,draw=none,at={(.5,1.04)},anchor=south,legend columns=2,column sep=10pt},
+ xlabel={\sffamily Compact coordinate $x=M/(M+300)$},ylabel={\sffamily Multiplier}]
+\addplot[ink,thick,dashed,domain=0:1,samples=81] {1+3*x*(1-x)*(1-2*x)};
+\addlegendentry{Manufactured function}
+\addplot[teal,very thick,mark=*] coordinates {\controlPoints};
+\addlegendentry{Quantized fit}
+\end{axis}
+\end{tikzpicture}
+\captionof{figure}{A deterministic check of the complete fit and certificate pipeline. Circles are the five interpolation knots. The endpoints are fixed. No PIC measurements entered the fit.}
+\end{center}
+
+\subsection{Arithmetic and numerical correspondence}
+The exact spline is 1-Lipschitz in $u$ because each segment spans one unit and its endpoint values differ by at most one. Suppose the implemented coordinate $\hat u$ and $u$ are in $[0,4]$, with $|\hat u-u|\leq\eta$. Assume correct segment selection at $\hat u$, exact subtraction of the segment index and absolute error at most $\delta$ in each operation of $a+(b-a)t$. Then Lean bounds the multiplier error by $\eta+3\delta$, including changes of segment. This conditional estimate leaves the error budget of the compiled kernel to be established.
+
+\key{Independent reference check.}
+Using Noether 0.2.0~\cite{MoczNoether2026}, we checked four scalar real-arithmetic claims covering compactification, interpolation bounds, equivalence to weighted averaging, and relaxation. A fifth proof shows that a rounded product of nonnegative representable rates and multipliers remains nonnegative for arbitrary array lengths, assuming no overflow. Reversing the interpolation slope failed the bound as expected.
+
+We compared scalar JAX reference expressions with the NumPy update at 260 constructed Mach numbers and two relaxation settings. The maximum absolute difference in $\alpha$ over 520 evaluations was $5.55\times10^{-17}$. These tests share upstream diagnostics. Their scope ends before GPU compilation.
+
+\newpage
+\section{Prospective kinetic test}
+\key{Measurement.}
+A periodic axial--azimuthal box with positive radial $B_r$ and axial forcing $E_z$ on electrons allows a signed comparison. Define
+\begin{equation}
+ R_y=-e\mean{\delta n_e\,\delta E_y}_y,\qquad
+ \widehat{\nu}=-\frac{\mean{R_y}_{z,t}}{m_e n_0\mean{v_y}_{e,t}} .
+\end{equation}
+Here $e>0$ is the elementary charge, $n_0$ the conserved mean density, and $v_y$ the electron velocity. We average signed forces before taking the ratio. This is a box-level effective drag estimate with a pre-push grid measurement and post-push velocity. The Mach coordinate uses imposed $E_z/B_r$ and the configured reference temperature. Thermal evolution and the time staggering are potential sources of bias.
+
+\begin{center}
+\small\sffamily
+\begin{tabularx}{.98\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Fixed design} & \textbf{Prospective settings}\\
+\midrule
+Plasma & Xenon, $B_r=20$ mT, $n_0=2\times10^{17}$ m$^{-3}$, $T_e=5$ eV, $T_i=0.1$ eV\\
+Operating points & Train at $M=80,100,300,900,1100$. Reserve $M=180,500$.\\
+Base mesh & $0.5\times8$ mm box, $8\times512$ cells, 32 pairs per cell, 5 ps steps\\
+Refinements & Double both cell counts or halve the time step in separate runs.\\
+Sampling & Two seeds per point, 320 ns per run, final 160 ns for estimation.\\
+Total & 42 planned runs, 3,584,000 solver steps, 14 base cases including holdouts.\\
+\bottomrule
+\end{tabularx}
+\captionof{table}{Prespecified numerical experiment. The 28 resolution checks stay outside the fit. Only a CPU startup check has been executed for the collection protocol.}
+\end{center}
+
+\key{Screening and sensitivity.}
+Before solving, check cell spacing against the Debye length and resonant wavelength, and check cadence against electron and ion time scales. Require opposing drag, sustained wave growth and a dominant azimuthal wavenumber between 0.5 and 3 times $\omega_{ce}/|E_z/B_r|$. Compare the mean force, drift and RMS field between the two tail halves. Differences above 20\% of the larger magnitude trigger rejection. These criteria can exclude physically interesting cases. Report all exclusions, paired refinement changes and variation between seeds. A rejected box may falsify the assumed drag description. It must not be silently replaced.
+
+\key{Decision after fitting.}
+Compare excluded-point errors before and after clipping. Record how often the floor masks any improvement. If errors or resolution sensitivity overwhelm the effect, revisit the model family. The box experiment holds composition, density, temperature and magnetic field fixed, so it cannot establish generality across geometries. A subsequent coupled test must compare independent designs with matched initial conditions, tracing discharge current, thrust, transport, energy balance and runtime. Experimental measurements remain necessary.
+
+\section{Conclusion}
+The same bound that limits a learned update can exclude a proposed calibration target before training. In these six runs that happens even at the smallest observed global diagnostic. The next empirical question is whether the signed wave force supports a positive, identifiable correction after numerical refinement.
+
+\newpage
+\appendix
+\section{Separate checks on the Studio surrogate}
+The Studio ensemble estimates thruster performance from 27 design parameters. We verified the archive fingerprints of its five released models and separately examined the analytical output formulas and the stability classifier. These checks illustrate two different ways to connect proofs to deployed quantities.
+
+\key{Output head.}
+A restricted translator reads the NumPy operations in the performance head and generates an exact rational expression. A source check detects divergence from the checked expression. For finite head inputs represented as rationals, Lean proves nonnegative thrust, specific impulse, erosion and anode efficiency, a current floor of 0.05~A and a positive lifetime proxy. The divergence angle passes through unchanged. The exact efficiency condition, with $T$ in newtons and guarded mass flow, voltage and current, is
+\begin{equation}
+ \eta_a\leq100\% \quad\Longleftrightarrow\quad T^2\leq\max(2\dot m V_a I_a,10^{-12})
+\end{equation}
+in the code's SI numerical convention. A constructed head input of 20~mN, 1~A, 300~V and 1~sccm Xe yields about 683\%. This disproves an unconditional cap in postprocessing. Whether a released network reaches this combination on admissible designs is unknown.
+
+\key{Trained classifier weights.}
+The separate stability classifier has five folds. We extracted their 160 final weights and 15 bias and calibration constants as exact dyadic values. For each calibrated logit $L(h)=a(w^\top h+b)+c$, Lean checks $|a|\,\|w\|_1\leq3.538$. A change of at most $\epsilon$ in every last hidden coordinate therefore changes that logit by at most $3.538\epsilon$. Its sign is preserved if the original margin exceeds this amount. This statement concerns one fold before the sigmoid. It gives no guarantee on the physical stability of a discharge or the error in a predicted thrust.
+
+\key{Reproducibility.}
+The companion files provide the Lean modules, numerical checks, a pinned control fit and SHA-256 digests for the six archived field and summary pairs. Recomputing the archival reductions requires the original data. The rational model, Python extraction and finite-precision runtime are distinct stages. Neither the translator nor the GPU compiler is formally verified here.
+
+\begingroup
+\footnotesize\setlength{\parskip}{0pt}
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+\endgroup
+\end{document}

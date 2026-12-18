@@ -28,6 +28,12 @@ Open [Studio](http://127.0.0.1:8765/), choose a design and edit a parameter. The
 
 [First run and troubleshooting](HOW_TO_USE.md#ai-twin-and-pic-validation) · [Python inference](surrogate-models/DATASET_CARD.md#quickstart-python-usage) · [Model files and fine-tuning](surrogate-models/README.md#ai-twin-v3)
 
+### Research preview · verified transport corrections
+
+The [working paper](modern/paper/certified_closures/bounded_transport.pdf) examines what a bounded neural correction can change in the electron transport model. It includes a six-design feasibility test and a separate assessment of the AI Twin. The correction remains opt-in in this checkout. The planned kinetic study has yet to establish predictive accuracy.
+
+[Research checklist](modern/paper/certified_closures/CHECKLIST.md) · [Reproduce the study](modern/paper/certified_closures/README.md) · [Lean proofs](modern/formal/README.md) · [Noether verification record](modern/formal/noether_ecdi/RESULTS.txt)
+
 ### Core simulator from PyPI
 
 The simulator CLI can run benchmarks without a checkout. This example uses CPU. On an NVIDIA GPU, replace `--device cpu` with `--device cuda`. For the AI Twin, use the Studio installation above.

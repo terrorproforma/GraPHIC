@@ -285,6 +285,10 @@ class ECDIResult:
     final_ey_v_per_m: np.ndarray
     final_ne_per_m3: np.ndarray
     wall_s: float
+    # Signed box mean of R_ey at each diagnostic. Older results only held a
+    # time-averaged profile, which cannot establish stationarity or drag sign
+    # separately in adjacent windows.
+    mean_friction_y_n_per_m3: np.ndarray | None = None
 
     def to_anomalous_config(
         self,
@@ -630,6 +634,7 @@ def run_ecdi_2d_theta(config: ECDIConfig, *, backend: Literal["auto", "cpu", "cu
     rms_eys: list[float] = []
     mean_vzs: list[float] = []
     mean_vys: list[float] = []
+    mean_frictions: list[float] = []
     friction_samples: list[np.ndarray] = []
     ne_bar_samples: list[np.ndarray] = []
     ey_spec_samples: list[np.ndarray] = []
@@ -740,6 +745,7 @@ def run_ecdi_2d_theta(config: ECDIConfig, *, backend: Literal["auto", "cpu", "cu
             rms_eys.append(rms_ey)
             mean_vzs.append(mean_vz)
             mean_vys.append(mean_vy)
+            mean_frictions.append(float(np.mean(r_ey)))
 
             if step >= tail_start_step:
                 friction_samples.append(r_ey)
@@ -806,6 +812,7 @@ def run_ecdi_2d_theta(config: ECDIConfig, *, backend: Literal["auto", "cpu", "cu
         final_ey_v_per_m=ey_grid,
         final_ne_per_m3=ne_grid,
         wall_s=wall_s,
+        mean_friction_y_n_per_m3=np.asarray(mean_frictions, dtype=np.float64),
     )
 
 

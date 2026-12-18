@@ -67,7 +67,7 @@ include = ["graphic*", "cft_revival*"]
 [tool.pytest.ini_options]
 addopts = "-ra --import-mode=importlib"
 testpaths = ["tests"]
-pythonpath = ["src", "."]
+pythonpath = ["src", ".", ".."]
 
 [tool.ruff]
 line-length = 100

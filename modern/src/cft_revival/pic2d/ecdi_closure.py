@@ -17,6 +17,10 @@ by magnetic-cusp field alignment:
   ``nu_ecdi = c_ecdi * omega_pi * (M / (1 + mach_saturation * M)) * align_factor``
   where ``omega_pi = sqrt(n_e e^2 / (eps_0 m_i))`` and
   ``omega_ce = e |B| / m_e``.
+* Optional ``mach_correction`` multiplies this frequency by a continuous
+  piecewise-linear function of ``x = M / (M + 300)``. The five multipliers at
+  ``x = 0, 1/4, 1/2, 3/4, 1`` lie in [0.5, 1.5]. Both endpoints are
+  exactly one to retain the analytical low- and high-Mach limits.
 * Effective local Bohm parameter:
   ``alpha_target = clamp(nu_ecdi / max(omega_ce, 1.0), alpha_min, alpha_max)``
   for nodes with ``n_e >= min_density_per_m3`` and ``|B| >= min_b_t`` (and
@@ -57,6 +61,9 @@ _MIN_E_MAG_V_PER_M = 1.0e-12
 _MIN_TE_EV = 0.5
 _MIN_CS_M_PER_S = 1.0
 _MIN_OMEGA_CE_RAD_PER_S = 1.0
+# Fixed dimensionless Mach scale. The three interior knots are M = 100, 300, 900.
+MACH_CORRECTION_SCALE = 300.0
+_MACH_KNOTS = (0.0, 0.25, 0.5, 0.75, 1.0)
 
 # Fixed layout of the device-resident float64 parameter vector packed by
 # ``ecdi_params_array`` for CUDA-graph-capturable launches.
@@ -72,13 +79,18 @@ ECDI_PARAM_CS_SAFE = 8
 ECDI_PARAM_OMEGA_PI_COEFF = 9
 ECDI_PARAM_E_OVER_ME = 10
 ECDI_PARAM_E_C = 11
-ECDI_PARAM_COUNT = 12
+ECDI_PARAM_HAS_CORRECTION = 12
+ECDI_PARAM_CORRECTION_START = 13
+ECDI_PARAM_COUNT = ECDI_PARAM_CORRECTION_START + len(_MACH_KNOTS)
 
 
 def _finite_real(name: str, value: object) -> float:
     if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
         raise PIC2DValidationError(f"{name} must be a real scalar, not {type(value).__name__}")
-    converted = float(value)
+    try:
+        converted = float(value)
+    except OverflowError as exc:
+        raise PIC2DValidationError(f"{name} must be finite") from exc
     if not isfinite(converted):
         raise PIC2DValidationError(f"{name} must be finite")
     return converted
@@ -109,7 +121,12 @@ def _int_at_least(name: str, value: object, minimum: int) -> int:
 
 @dataclass(frozen=True, slots=True)
 class LocalECDIConfig:
-    """Configuration for the self-consistent local ECDI anomalous transport closure."""
+    """Configuration for the self-consistent local ECDI anomalous transport closure.
+
+    Set ``enabled=True`` to activate the stage in a PIC simulation. Supplying
+    ``mach_correction`` alone does not enable the stage. The standalone reference
+    functions evaluate the specified closure regardless of this activation flag.
+    """
 
     enabled: bool = False
     c_ecdi: float = 0.08
@@ -122,6 +139,7 @@ class LocalECDIConfig:
     reference_te_ev: float = 10.0
     relaxation_factor: float = 0.2
     update_interval_steps: int = 10
+    mach_correction: tuple[float, ...] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, (bool, np.bool_)):
@@ -141,6 +159,15 @@ class LocalECDIConfig:
         if relax > 1.0:
             raise PIC2DValidationError("relaxation_factor must lie in (0, 1]")
         interval = _int_at_least("update_interval_steps", self.update_interval_steps, 1)
+        correction = self.mach_correction
+        if correction is not None:
+            if not isinstance(correction, (tuple, list)) or len(correction) != len(_MACH_KNOTS):
+                raise PIC2DValidationError("mach_correction must contain five multipliers")
+            correction = tuple(_finite_real("mach_correction", v) for v in correction)
+            if correction[0] != 1.0 or correction[-1] != 1.0:
+                raise PIC2DValidationError("mach_correction endpoints must be 1")
+            if any(v < 0.5 or v > 1.5 for v in correction):
+                raise PIC2DValidationError("mach_correction multipliers must lie in [0.5, 1.5]")
 
         object.__setattr__(self, "enabled", enabled)
         object.__setattr__(self, "c_ecdi", c_ecdi)
@@ -153,9 +180,10 @@ class LocalECDIConfig:
         object.__setattr__(self, "reference_te_ev", ref_te)
         object.__setattr__(self, "relaxation_factor", relax)
         object.__setattr__(self, "update_interval_steps", interval)
+        object.__setattr__(self, "mach_correction", correction)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "enabled": self.enabled,
             "c_ecdi": self.c_ecdi,
             "mach_saturation": self.mach_saturation,
@@ -168,6 +196,10 @@ class LocalECDIConfig:
             "relaxation_factor": self.relaxation_factor,
             "update_interval_steps": self.update_interval_steps,
         }
+        # Keep existing run identities stable when using the analytic closure.
+        if self.mach_correction is not None:
+            data["mach_correction"] = list(self.mach_correction)
+        return data
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> LocalECDIConfig:
@@ -185,6 +217,7 @@ class LocalECDIConfig:
             "reference_te_ev",
             "relaxation_factor",
             "update_interval_steps",
+            "mach_correction",
         }
         unknown = sorted(set(data.keys()) - allowed)
         if unknown:
@@ -210,6 +243,10 @@ def _ecdi_params_host(config: LocalECDIConfig, ion_mass_kg: float) -> np.ndarray
     params[ECDI_PARAM_OMEGA_PI_COEFF] = omega_pi_coeff
     params[ECDI_PARAM_E_OVER_ME] = e_over_me
     params[ECDI_PARAM_E_C] = ELEMENTARY_CHARGE_C
+    params[ECDI_PARAM_HAS_CORRECTION] = float(config.mach_correction is not None)
+    params[ECDI_PARAM_CORRECTION_START:] = (
+        1.0 if config.mach_correction is None else config.mach_correction
+    )
     return params
 
 
@@ -224,6 +261,7 @@ def compute_local_ecdi_alpha_cpu(
     ion_mass_kg: float = XENON_MASS_KG,
     t_e_ev: np.ndarray | float | None = None,
     alpha_prev: np.ndarray | None = None,
+    diagnostics: dict[str, np.ndarray] | None = None,
 ) -> np.ndarray:
     """Pure NumPy reference computation of the local ECDI Bohm parameter ``alpha``.
 
@@ -244,6 +282,11 @@ def compute_local_ecdi_alpha_cpu(
         Optional previous ``alpha`` array of the same shape for EMA temporal
         smoothing.  When omitted (or ``config.relaxation_factor >= 1.0``),
         ``alpha_target`` is returned directly.
+    diagnostics:
+        Optional output mapping for collocated reference data. The arrays
+        ``mach``, ``align_factor``, ``nu_base_s`` (s⁻¹) and ``alpha_base_unclipped``
+        precede correction, clamping, masking and smoothing. Use ``active``
+        to select nodes above the density and magnetic field thresholds.
     """
     m_i = _positive_real("ion_mass_kg", ion_mass_kg)
     n_e_arr = np.asarray(n_e, dtype=np.float64)
@@ -304,12 +347,24 @@ def compute_local_ecdi_alpha_cpu(
         * (mach / (1.0 + config.mach_saturation * mach))
         * align_factor
     )
+    omega_ce_safe = np.maximum(omega_ce, _MIN_OMEGA_CE_RAD_PER_S)
+    active = (n_e_arr >= config.min_density_per_m3) & (b_mag >= config.min_b_t)
+    if diagnostics is not None:
+        diagnostics.update(
+            mach=mach,
+            align_factor=align_factor,
+            nu_base_s=nu_ecdi,
+            alpha_base_unclipped=nu_ecdi / omega_ce_safe,
+            active=active,
+        )
+    if config.mach_correction is not None:
+        x = mach / (mach + MACH_CORRECTION_SCALE)
+        nu_ecdi = nu_ecdi * np.interp(x, _MACH_KNOTS, config.mach_correction)
     alpha_clamped = np.clip(
-        nu_ecdi / np.maximum(omega_ce, _MIN_OMEGA_CE_RAD_PER_S),
+        nu_ecdi / omega_ce_safe,
         config.alpha_min,
         config.alpha_max,
     )
-    active = (n_e_arr >= config.min_density_per_m3) & (b_mag >= config.min_b_t)
     alpha_target = np.where(active, alpha_clamped, config.alpha_min)
 
     if alpha_prev is not None:
@@ -524,6 +579,14 @@ if wp is not None:
                     * (mach / (F64(1.0) + mach_sat * mach))
                     * align_factor
                 )
+                if params[ECDI_PARAM_HAS_CORRECTION] != F64(0.0):
+                    u = F64(4.0) * (mach / (mach + F64(MACH_CORRECTION_SCALE)))
+                    # Large finite Mach numbers may round u to the last knot.
+                    interval = wp.clamp(int(u), 0, 3)
+                    t = u - F64(interval)
+                    left = params[ECDI_PARAM_CORRECTION_START + interval]
+                    right = params[ECDI_PARAM_CORRECTION_START + interval + 1]
+                    nu_ecdi = nu_ecdi * (left + (right - left) * t)
                 alpha_target = wp.clamp(
                     nu_ecdi / wp.max(omega_ce, F64(1.0)),
                     alpha_min,

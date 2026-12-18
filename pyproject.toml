@@ -80,7 +80,7 @@ include-package-data = false
 [tool.pytest.ini_options]
 addopts = "-ra --import-mode=importlib"
 testpaths = ["modern/tests"]
-pythonpath = ["modern/src", "modern"]
+pythonpath = ["modern/src", "modern", "."]
 
 [tool.ruff]
 line-length = 100

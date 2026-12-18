@@ -8,15 +8,23 @@ self-consistent E_theta fluctuations, and compares first-principles emergent
 cross-field transport ``alpha_eff(r, z) = |<delta n_e * delta E_theta>| / (n_e * E_perp)``
 directly against the Clean v2 SPT-100 ``LocalECDIConfig(c_ecdi=0.22, alpha_min=0.008, alpha_max=0.16)``
 closure on identical self-consistent 3D3V plasma moments.
+
+Use --capture-ecdi to keep late, pre-push samples in a separate NPZ archive.
+The density–field correlation is a signed wave diagnostic. Its normalized
+magnitude is only a transport proxy, not a measured collision frequency.
+Use --quick --out-dir PATH for a local startup check.
 """
 
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict
+import hashlib
 import json
 import math
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -37,7 +45,6 @@ from cft_revival.pic2d.models import (  # noqa: E402
     ELECTRON_MASS_KG,
     ELEMENTARY_CHARGE_C,
     EV_J,
-    LIGHT_SPEED_M_PER_S,
     XENON_MASS_KG,
     BoundaryPotentials,
     ChannelGeometry,
@@ -84,6 +91,71 @@ def _compute_te_2d(grid: Grid2D, masks: Any, e_parts: dict[str, np.ndarray], fal
     return te, mean_te
 
 
+def _cic_temperature(
+    grid: Grid2D, particles: dict[str, np.ndarray],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pre-push m=0 scalar temperature proxy and effective macro-particle count.
+
+    Use the engine's cylindrical CIC weights and subtract all three nodal
+    drift components. Empty nodes have zero support. The closure applies its
+    own 0.5 eV sound-speed floor, independent of the legacy sign-off Te.
+    """
+    live = particles["alive"] > 0
+    fr = particles["r"][live] / grid.dr_m
+    fz = (particles["z"][live] - grid.z_m[0]) / grid.dz_m
+    i = np.clip(np.floor(fr).astype(int), 0, grid.radial_cells - 1)
+    j = np.clip(np.floor(fz).astype(int), 0, grid.axial_cells - 1)
+    s, t = np.clip(fr - i, 0, 1), np.clip(fz - j, 0, 1)
+    weights = particles["w"][live]
+    velocity = np.array([particles[k][live] for k in ("vr", "vt", "vz")])
+    v2 = np.sum(velocity**2, axis=0)
+    sums = np.zeros((6, *grid.node_shape))
+    for di, wr in enumerate((1 - s, s)):
+        for dj, wz in enumerate((1 - t, t)):
+            w = weights * wr * wz
+            for field, moment in zip(sums, (w, w * w, *(w * velocity), w * v2)):
+                np.add.at(field, (i + di, j + dj), moment)
+    inv = np.divide(1.0, sums[0], out=np.zeros_like(sums[0]), where=sums[0] > 0)
+    variance = sums[5] * inv - np.sum((sums[2:5] * inv)**2, axis=0)
+    te_ev = np.maximum(variance, 0.0) * ELECTRON_MASS_KG / (3 * EV_J)
+    n_eff = np.divide(sums[0]**2, sums[1], out=np.zeros_like(sums[0]), where=sums[1] > 0)
+    return te_ev, n_eff
+
+
+def _ecdi_sample(
+    config: LocalECDIConfig, ne: np.ndarray, er: np.ndarray, ez: np.ndarray,
+    br: np.ndarray, bz: np.ndarray, te_ev: np.ndarray, n_eff: np.ndarray,
+    volume: np.ndarray, corr: np.ndarray, alpha_proxy: np.ndarray,
+) -> dict[str, np.ndarray]:
+    """Pair the uncorrected analytic rate with the sign-off fluctuation proxy."""
+    diagnostics: dict[str, np.ndarray] = {}
+    baseline = compute_local_ecdi_alpha_cpu(
+        ne, er, ez, br, bz, config=config, ion_mass_kg=XENON_MASS_KG,
+        t_e_ev=te_ev, diagnostics=diagnostics,
+    )
+    active = diagnostics["active"] & (volume > 0)
+    e_perp = np.abs(er * bz - ez * br) / np.maximum(np.hypot(br, bz), config.min_b_t)
+    frame = {
+        **diagnostics,
+        "active": active,
+        "ne_m3": ne,
+        "ne_volume_weight": np.where(active, ne * volume, 0.0),
+        "te_ev": te_ev,
+        "effective_particles": n_eff,
+        "er_v_m": er,
+        "ez_v_m": ez,
+        "e_perp_v_m": e_perp,
+        "alpha_analytic": baseline,
+        "ne_et_corr_v_m4": corr,
+        "alpha_eff_proxy": alpha_proxy,
+        "proxy_floor_or_cap": (e_perp < 100.0) | (ne * e_perp < 1e12) | (alpha_proxy >= 2),
+    }
+    for key, value in frame.items():
+        if value.shape != ne.shape or not np.isfinite(value).all():
+            raise ValueError(f"Invalid ECDI diagnostic {key}")
+    return frame
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--design-id", required=True)
@@ -96,11 +168,44 @@ def main() -> int:
     ap.add_argument("--dt-ps", type=float, default=5.0)
     ap.add_argument("--density-m3", type=float, default=3.0e16)
     ap.add_argument("--te-ev", type=float, default=12.0)
-    ap.add_argument("--gcs-out", required=True)
+    destination = ap.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--gcs-out")
+    destination.add_argument("--out-dir", type=Path, help="Save locally without any GCS upload")
+    ap.add_argument("--quick", action="store_true", help="Small startup check, unsuitable for fitting")
+    ap.add_argument("--capture-ecdi", action="store_true",
+                    help="Save pre-push late-time ECDI samples and fluctuation proxies")
     ap.add_argument("--seed", type=int, default=2026)
     args = ap.parse_args()
 
-    params = json.loads(Path(args.params_json).read_text()) if Path(args.params_json).exists() else json.loads(args.params_json)
+    if not args.design_id or Path(args.design_id).name != args.design_id:
+        ap.error("--design-id must be a filename component")
+    if args.steps < 1 or args.particles < 1:
+        ap.error("--steps and --particles must be positive")
+    if args.capture_ecdi and args.max_mode < 1:
+        ap.error("--capture-ecdi requires at least one non-axisymmetric mode")
+    if args.quick:
+        args.steps, args.particles = min(4, args.steps), min(1024, args.particles)
+        args.nr, args.nz = min(12, args.nr), min(24, args.nz)
+        args.max_mode = min(2, args.max_mode)
+    if args.out_dir:
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        return _run(args, args.out_dir)
+    # Isolate overlapping cloud jobs. Keep the staging files after an upload
+    # failure so the simulation can be recovered without another GPU run.
+    staging = Path(tempfile.mkdtemp(prefix="graphic-signoff-"))
+    print(f"[3d3v] Staging outputs in {staging}", flush=True)
+    return _run(args, staging)
+
+
+def _run(args: argparse.Namespace, out_dir: Path) -> int:
+    out_json = out_dir / f"{args.design_id}_3d3v.json"
+    out_npz = out_dir / f"{args.design_id}_3d3v.npz"
+    out_ecdi = out_dir / f"{args.design_id}_ecdi_samples.npz"
+    outputs = [out_json, out_npz] + ([out_ecdi] if args.capture_ecdi else [])
+    if any(path.exists() for path in (out_json, out_npz, out_ecdi)):
+        raise FileExistsError("Local outputs already exist. Choose another --out-dir or --design-id.")
+    raw = args.params_json.strip()
+    params = json.loads(raw if raw.startswith("{") else Path(raw).read_text())
     wp.init()
     dev = "cuda:0" if wp.is_cuda_available() else "cpu"
 
@@ -198,7 +303,6 @@ def main() -> int:
     )
     b_safe = np.maximum(b_mag, ecdi_cfg.min_b_t)
     geom_vol = np.where(masks.plasma_node, masks.geometric_volume_m3, 0.0)
-    r_grid_2d = np.broadcast_to(grid.r_m[:, None], grid.node_shape)
 
     if is_cuda:
         engine.capture_step_graph()
@@ -216,12 +320,19 @@ def main() -> int:
     late_phase_time_s = 0.0
     prev_pc, prev_ps, prev_t = None, None, None
     history: list[dict[str, Any]] = []
+    samples: list[dict[str, np.ndarray]] = []
+    field_steps: list[int] = []
     max_poisson_res = 0.0
 
     t0 = time.perf_counter()
     print(f"[3d3v] Starting {args.design_id}: {args.nr}x{args.nz}, M={args.max_mode}, {n_p} pairs, {args.steps} st ({args.steps*args.dt_ps*1e-3:.1f} ns), B_pk={b_peak*1e3:.1f} mT, Va={v_anode:.0f} V on {dev}", flush=True)
     for step_idx in range(1, args.steps + 1):
         do_diag = (step_idx == 1) or (step_idx % diag_every == 0) or (step_idx == args.steps)
+        # Fields and density belong to the deposit at the beginning of step().
+        # Snapshot electron velocities before the push, including on graph replay.
+        capture = args.capture_ecdi and do_diag and step_idx >= half_step
+        if capture:
+            te_pre, n_eff = _cic_temperature(grid, engine.get_particles("electrons"))
         res = engine.step(compute_diagnostics=do_diag)
         if not do_diag:
             continue
@@ -257,6 +368,12 @@ def main() -> int:
 
         t_s = float(step_idx * args.dt_ps * 1.0e-12)
         if step_idx >= half_step:
+            if capture:
+                samples.append(_ecdi_sample(
+                    ecdi_cfg, ne_2d, res.e_r_cos[0], res.e_z_cos[0], b_r, b_z, te_pre,
+                    n_eff, geom_vol, diag.ne_et_corr_2d, alpha_eff_2d,
+                ))
+                field_steps.append(step_idx - 1)
             late_count += 1
             late_alpha_eff_sum += alpha_eff_2d
             late_alpha_ecdi_sum += alpha_ecdi_2d
@@ -353,8 +470,33 @@ def main() -> int:
         "late_e_theta_rms_v_m": round(float(math.sqrt(max(float(np.sum(w_late * (et_rms_avg ** 2)) / wt), 0.0))), 2),
         "history": history,
     }
-    out_json = Path(f"/tmp/{args.design_id}_3d3v.json")
-    out_npz = Path(f"/tmp/{args.design_id}_3d3v.npz")
+    if args.quick:
+        report["quick"] = True
+    if args.capture_ecdi:
+        meta = {
+            "schema": "graphic.3d3v.ecdi_proxy.v1",
+            "design_id": args.design_id,
+            "params": params,
+            "params_sha256": hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest(),
+            "capture_script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            "device": dev, "solver": asdict(eng_cfg), "closure": ecdi_cfg.to_dict(),
+            "prescribed_alpha": 0.0, "initial_density_m3": args.density_m3,
+            "initial_te_ev": args.te_ev, "particles": args.particles,
+            "steps": args.steps, "quick": args.quick, "eligible_for_resolved_fit": False,
+            "axes": ["field_step", "r", "z"],
+            "timestamp": "pre-push CIC deposit, before signoff history step field_step + 1",
+            "te_ev": "m=0 CIC velocity variance times m_e/(3e), nonrelativistic proxy",
+            "alpha_eff_proxy": "active * min(2, abs(<dn_e dE_theta>)/max(ne*max(E_perp,100),1e12))",
+            "limitations": "Unsigned fluctuation proxy only. Late sampling does not establish saturation.",
+        }
+        np.savez_compressed(
+            out_ecdi, metadata_json=json.dumps(meta, sort_keys=True, allow_nan=False),
+            r_m=grid.r_m, z_m=grid.z_m, b_r_t=b_r, b_z_t=b_z, volume_m3=geom_vol,
+            field_step=field_steps, field_time_s=np.array(field_steps) * eng_cfg.dt_s,
+            **{k: np.stack([s[k] for s in samples]) for k in samples[0]},
+        )
+        report["ecdi_samples"] = {"name": out_ecdi.name, "count": len(samples),
+                                  "sha256": hashlib.sha256(out_ecdi.read_bytes()).hexdigest()}
     out_json.write_text(json.dumps(report, indent=2))
     np.savez_compressed(
         out_npz,
@@ -371,8 +513,12 @@ def main() -> int:
         phi_cos=prev_pc.astype(np.float32),
         phi_sin=prev_ps.astype(np.float32),
     )
-    _upload_gcs(out_json, f"{args.gcs_out.rstrip('/')}/{args.design_id}_3d3v.json")
-    _upload_gcs(out_npz, f"{args.gcs_out.rstrip('/')}/{args.design_id}_3d3v.npz")
+    if args.gcs_out:
+        for path in reversed(outputs):  # publish metadata after the arrays it references
+            _upload_gcs(path, f"{args.gcs_out.rstrip('/')}/{path.name}")
+        for path in outputs:
+            path.unlink()
+        out_dir.rmdir()
     print(
         f"[3d3v] DONE {args.design_id}: m*={m_star_final}, f_spoke={report['f_spoke_khz']:.1f} kHz, "
         f"alpha_eff_cusp={a_eff_cusp:.4f} vs alpha_ecdi_cusp={a_ecdi_cusp:.4f} "

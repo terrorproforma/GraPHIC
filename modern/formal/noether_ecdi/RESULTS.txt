@@ -1,0 +1,70 @@
+Noether ECDI reference check on macOS arm64, 2026-12-18
+Python 3.12.11, noether-jax 0.2.0, jax 0.12.1, NumPy 2.5.5
+Lean 4.37.0, mathlib b19a33db3379b26e9dd8e640ee93c4f0548fca0a
+SHA-256 of checked sources
+f38937bbcd7016a21b14c314022c58029370edd43cfdbb43326111ae80fbee71  ecdi.py
+cc4073fec2cfe7a2c22168a7e964f3d9703868169cf68e90d0f9b312e1e7e545  check_reference.py
+
+check_reference.py
+520 CPU/JAX comparisons, max absolute difference 5.55e-17
+
+noether check ecdi.py --ledger --no-cache (temporary path omitted)
+compact_mach  (ecdi.py:9)
+  ✓ bounded in [0, 1]               (fixed shapes)  20.5s
+
+interpolate_knot  (ecdi.py:21)
+  ✓ bounded in [0.5, 1.5]           (fixed shapes)  3.5s
+  ✓ equivalent to weighted_average  (fixed shapes)  3.5s
+
+corrected_frequency  (ecdi.py:30)
+  ✓ in floats: bounded in [0, ∞]    (∀ n)  5.1s
+
+relax_alpha  (ecdi.py:42)
+  ✓ bounded in [lower, upper]       (fixed shapes)  7.8s
+
+reversed_slope  (ecdi.py:55)
+  x bounded in [0.5, 1.5]           (fixed shapes)  15.0s
+
+1 expected failure, 5 proved
+
+Trust ledger
+============================================================
+  modelling   IEEE floats are modelled as ℝ (exact, associative, no NaN/Inf)
+              a conservation proof is about the algorithm, not the float
+              arithmetic; expect O(eps*n) drift in real execution
+  scope       proved only at fixed shapes:
+                compact_mach: bounded in [0, 1]
+                interpolate_knot: bounded in [0.5, 1.5]
+                interpolate_knot: equivalent to weighted_average
+                relax_alpha: bounded in [lower, upper]
+  assumed     domain conditions hoisted into hypotheses:
+                compact_mach: div: denominator is nonzero
+  expected    fail, as expect_fail declares:
+                reversed_slope: bounded in [0.5, 1.5]
+  no admitted axioms, no outstanding obligations
+
+noether validate ecdi.py
+  ✓ compact_mach             32 trials, max relative error 5.14e-10
+  ✓ interpolate_knot         32 trials, max relative error 1.4e-07
+  ✓ corrected_frequency      32 trials, max relative error 5.38e-08
+  ✓ relax_alpha              32 trials, max relative error 8.31e-08
+  ✓ reversed_slope           32 trials, max relative error 6.62e-08
+
+The IR lowering agrees with JAX.
+
+  ✓ add on [], []
+  ✓ div on [], []
+  ✓ sub on [], []
+  ✓ mul on [], []
+  ✓ mul on [3], [3]
+
+The Lean definitions agree with JAX on 5 operation instance(s).
+
+#print axioms on the five generated positive declarations
+'Noether.Generated.compact_mach_bounded' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Noether.Generated.interpolate_knot_bounded' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Noether.Generated.interpolate_knot_equivalent_weighted_average' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'Noether.Generated.relax_alpha_bounded' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Noether.Generated.corrected_frequency_fl_bounded' depends on axioms: [propext, Classical.choice, Quot.sound]

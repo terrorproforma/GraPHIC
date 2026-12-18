@@ -1,14 +1,17 @@
-"""CPU-only unit and Warp-CPU parity tests for the local ECDI anomalous transport closure."""
+"""NumPy and Warp tests for the local ECDI anomalous transport closure."""
 
 from __future__ import annotations
 
+import json
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from cft_revival.pic2d.ecdi_closure import (
     ECDI_PARAM_COUNT,
+    MACH_CORRECTION_SCALE,
     LocalECDIConfig,
     compute_local_ecdi_alpha_cpu,
     compute_local_ecdi_alpha_from_charge_cpu,
@@ -58,6 +61,10 @@ if wp is not None:
 # ------------------------------------------------------------------ config
 
 
+# Deliberately asymmetric test data, including both bounds.
+_TEST_CORRECTION = (1.0, 1.5, 0.5, 1.25, 1.0)
+
+
 def test_local_ecdi_config_defaults_and_roundtrip() -> None:
     cfg = LocalECDIConfig()
     assert cfg.enabled is False
@@ -71,6 +78,9 @@ def test_local_ecdi_config_defaults_and_roundtrip() -> None:
     assert cfg.reference_te_ev == pytest.approx(10.0)
     assert cfg.relaxation_factor == pytest.approx(0.2)
     assert cfg.update_interval_steps == 10
+    assert cfg.mach_correction is None
+    assert "mach_correction" not in cfg.to_dict()
+    assert not LocalECDIConfig(mach_correction=_TEST_CORRECTION).enabled
 
     assert LocalECDIConfig.from_dict(cfg.to_dict()) == cfg
 
@@ -86,8 +96,14 @@ def test_local_ecdi_config_defaults_and_roundtrip() -> None:
         reference_te_ev=15.0,
         relaxation_factor=0.35,
         update_interval_steps=4,
+        mach_correction=_TEST_CORRECTION,
     )
     assert LocalECDIConfig.from_dict(custom.to_dict()) == custom
+    data = json.loads(json.dumps(custom.to_dict()))
+    restored = LocalECDIConfig.from_dict(data)
+    data["mach_correction"][1] = 123.0
+    assert restored == custom
+    assert restored.mach_correction == _TEST_CORRECTION
     assert LocalECDIConfig.from_dict({"enabled": True, "c_ecdi": 0.1}) == LocalECDIConfig(
         enabled=True, c_ecdi=0.1
     )
@@ -122,6 +138,17 @@ def test_local_ecdi_config_defaults_and_roundtrip() -> None:
         {"update_interval_steps": -2},
         {"update_interval_steps": 1.5},
         {"update_interval_steps": True},
+        {"mach_correction": True},
+        {"mach_correction": "11111"},
+        {"mach_correction": [1, 1, 1, 1]},
+        {"mach_correction": [1, 1, 1, 1, 1, 1]},
+        {"mach_correction": [1, 1, True, 1, 1]},
+        {"mach_correction": [1, float("nan"), 1, 1, 1]},
+        {"mach_correction": [1, 1, 1, float("inf"), 1]},
+        {"mach_correction": [1, 0.4999, 1, 1, 1]},
+        {"mach_correction": [1, 1, 1.5001, 1, 1]},
+        {"mach_correction": [0.99, 1, 1, 1, 1]},
+        {"mach_correction": [1, 1, 1, 1, 1.01]},
     ],
 )
 def test_local_ecdi_config_rejects_invalid_values(kwargs: dict[str, object]) -> None:
@@ -137,6 +164,59 @@ def test_local_ecdi_config_from_dict_rejects_bad_input() -> None:
 
 
 # ------------------------------------------------------------------ analytical physics
+
+
+def _mach_sweep() -> tuple[np.ndarray, ...]:
+    # Knots and midpoints on x = M/(M+300). M=1e20 rounds to x=1 in FP64.
+    x = np.arange(8) / 8
+    mach = np.append(300.0 * x / (1 - x), 1e20)
+    b_z = np.full_like(mach, 0.05)
+    e_r = b_z * math.sqrt(EV_J * 10.0 / XENON_MASS_KG) * mach
+    zeros = np.zeros_like(mach)
+    return np.full_like(mach, 1e18), e_r, zeros, zeros, b_z
+
+
+def test_mach_correction_knots_limits_and_unmodified_diagnostics() -> None:
+    assert MACH_CORRECTION_SCALE == 300.0
+    fields = _mach_sweep()
+    cfg = LocalECDIConfig(enabled=True, alpha_min=0.0, alpha_max=5.0)
+    baseline = compute_local_ecdi_alpha_cpu(*fields, config=cfg)
+    identity = replace(cfg, mach_correction=(1.0,) * 5)
+    np.testing.assert_array_equal(compute_local_ecdi_alpha_cpu(*fields, config=identity), baseline)
+    diagnostics: dict[str, np.ndarray] = {}
+    corrected = compute_local_ecdi_alpha_cpu(
+        *fields, config=replace(cfg, mach_correction=_TEST_CORRECTION), diagnostics=diagnostics
+    )
+    factors = np.array([1.0, 1.25, 1.5, 1.0, 0.5, 0.875, 1.25, 1.125, 1.0])
+    np.testing.assert_allclose(corrected, baseline * factors, rtol=1e-14)
+    np.testing.assert_allclose(diagnostics["mach"][2:7:2], [100.0, 300.0, 900.0])
+    np.testing.assert_allclose(diagnostics["align_factor"][1:], 1.0)
+    np.testing.assert_array_equal(diagnostics["alpha_base_unclipped"], baseline)
+    omega_ce = fields[-1] * ELEMENTARY_CHARGE_C / ELECTRON_MASS_KG
+    np.testing.assert_allclose(diagnostics["nu_base_s"], baseline * omega_ce)
+    assert diagnostics["active"].all()
+
+
+def test_mach_correction_precedes_clamp_mask_and_relaxation() -> None:
+    fields = _mach_sweep()
+    cfg = LocalECDIConfig(enabled=True, alpha_min=0.0, alpha_max=5.0)
+    base = compute_local_ecdi_alpha_cpu(*fields, config=cfg)
+    # At M=300 the uncorrected value saturates, but the corrected one should not.
+    cfg = replace(
+        cfg, alpha_min=0.001, alpha_max=0.75 * base[4], mach_correction=_TEST_CORRECTION
+    )
+    fields[0][1] = cfg.min_density_per_m3 / 2
+    fields[-1][3] = 0.0
+    diag: dict[str, np.ndarray] = {}
+    target = compute_local_ecdi_alpha_cpu(*fields, config=cfg, diagnostics=diag)
+    np.testing.assert_array_equal(np.flatnonzero(~diag["active"]), [1, 3])
+    np.testing.assert_array_equal(target[[0, 1, 3]], cfg.alpha_min)
+    assert target[2] == cfg.alpha_max
+    assert target[4] == pytest.approx(0.5 * base[4], rel=1e-14)
+    prev = np.full_like(target, cfg.alpha_min)
+    result = compute_local_ecdi_alpha_cpu(*fields, config=cfg, alpha_prev=prev)
+    np.testing.assert_allclose(result, prev + cfg.relaxation_factor * (target - prev))
+    assert np.all((result >= cfg.alpha_min) & (result <= cfg.alpha_max))
 
 
 def test_lafleur_baalrud_chabert_exact_analytical_and_scalings() -> None:
@@ -368,12 +448,41 @@ def test_from_charge_wrapper_matches_density_api() -> None:
     np.testing.assert_allclose(a_charge, a_density, rtol=1e-14, atol=1e-15)
 
 
-# ------------------------------------------------------------------ Warp CPU parity
+# ------------------------------------------------------------------ Warp parity
+
+
+@pytest.mark.skipif(wp is None, reason="NVIDIA Warp not installed")
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_warp_mach_correction_knots_and_graph_replay(device: str) -> None:
+    if device == "cuda" and not wp.is_cuda_available():
+        pytest.skip("CUDA unavailable")
+    cfg = LocalECDIConfig(
+        enabled=True, alpha_min=0.0, alpha_max=5.0, mach_correction=_TEST_CORRECTION
+    )
+    n_e, e_r, e_z, b_r, b_z = _mach_sweep()
+    ref = compute_local_ecdi_alpha_cpu(n_e, e_r, e_z, b_r, b_z, config=cfg)
+    stage = WarpLocalECDIStage(cfg, n_e.size, device=device)
+    fields = (-n_e * ELEMENTARY_CHARGE_C, np.ones_like(n_e), e_r, e_z, b_r, b_z)
+    args = [wp.array(a, dtype=wp.float64, device=device) for a in fields]
+    args.append(wp.array(np.ones(n_e.size, dtype=np.int32), dtype=wp.int32, device=device))
+    stage.launch(*args, do_relax=False)
+    np.testing.assert_allclose(stage.d_alpha_node.numpy(), ref, rtol=1e-12)
+    if device == "cuda":
+        stage.reset()
+        with wp.ScopedCapture(device=stage.device) as capture:
+            stage.launch(*args, do_relax=True)
+        for step in (1, 2):
+            wp.capture_launch(capture.graph)
+            expected = ref * (1.0 - (1.0 - cfg.relaxation_factor) ** step)
+            np.testing.assert_allclose(stage.d_alpha_node.numpy(), expected, rtol=1e-12)
 
 
 @pytest.mark.skipif(wp is None, reason="NVIDIA Warp not installed")
 @pytest.mark.parametrize("cusp_exp", [0.0, 0.5, 1.0, 2.0])
-def test_warp_cpu_vs_numpy_parity_and_summary(cusp_exp: float) -> None:
+@pytest.mark.parametrize("correction", [None, _TEST_CORRECTION])
+def test_warp_cpu_vs_numpy_parity_and_summary(
+    cusp_exp: float, correction: tuple[float, ...] | None
+) -> None:
     nr, nz = 6, 12
     node_count = (nr + 1) * (nz + 1)
     rng = np.random.default_rng(2026)
@@ -419,6 +528,7 @@ def test_warp_cpu_vs_numpy_parity_and_summary(cusp_exp: float) -> None:
         cusp_mirror_suppression=cusp_exp,
         reference_te_ev=12.0,
         relaxation_factor=0.2,
+        mach_correction=correction,
     )
 
     params_dev = ecdi_params_array(cfg, XENON_MASS_KG, device="cpu")

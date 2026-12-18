@@ -1,0 +1,43 @@
+name: Check physics proofs and implementation
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: modern/src:modern
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU dependencies and project-pinned Lean
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y elan
+          elan toolchain install "$(cat modern/formal/lean-toolchain)"
+          python -m pip install -e '.[test]'
+      - name: Check theorems, allowed axioms and numerical invariants
+        run: |
+          python modern/scripts/audit_formal_invariants.py
+          python modern/scripts/audit_twin_bounds.py
+          python modern/scripts/certify_stability_guard.py
+      - name: Refit the manufactured control and recheck exact coefficients
+        run: |
+          python modern/scripts/fit_ecdi_correction.py --control --check --out-dir modern/paper/certified_closures/control
+          python modern/paper/certified_closures/paper_data.py --check
+          (cd modern/formal/noether_ecdi && sha256sum --check --strict < <(grep -E '^[a-f0-9]{64}  .*\.py$' RESULTS.txt))
+      - name: Check numerical parity and negative controls on CPU
+        run: |
+          python -m pytest -q modern/tests/pic2d/test_pic2d_ecdi*.py \
+            modern/tests/pic2d/test_pic2d_resolved_archive.py \
+            modern/tests/pic2d/test_pic2d_twin_bounds.py \
+            modern/tests/pic2d/test_pic2d_stability_guard_certificate.py
+          python -m pytest -q MDO/tests/test_3d3v_ecdi_capture.py

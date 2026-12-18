@@ -1,18 +1,18 @@
 # GraPHIC Formal Verification Suite (`GraPHICFormal`)
 
-Standalone, zero-`sorry`, zero-external-dependency Lean 4 formal verification package proving the four core mathematical pillars of **GraPHIC** (*Graph-Captured Plasma Hybrid-Implicit Code*).
+The core Lean project proves mathematical properties of GraPHIC's discrete models. Its rational and integer proofs assume the stated equations and bounds. They do not certify compiled kernels or predict physical accuracy. See the [transport paper and experiment guide](../paper/certified_closures/README.md).
 
 ## Requirements & Build
 
 - Lean 4 toolchain pinned in [`lean-toolchain`](lean-toolchain) (`leanprover/lean4:v4.36.0`).
-- Pure Lean 4 Core + `Std` (no Mathlib download required; builds offline in ~6–7 s).
+- Pure Lean 4 Core + `Std` (no Mathlib download required for the core project).
 
 ```bash
 cd modern/formal
 lake build
 ```
 
-## Proved Modules (47 Public Theorems, 0 `sorry`, 0 Custom `axiom`)
+## Proved Modules (82 Public Theorems, 0 `sorry`, 0 Custom `axiom`)
 
 1. **`GraPHICFormal/ECsimEnergy.lean`** (`modern/src/cft_revival/pic2d/ecsim_exact.py`)
    - Single-particle & macro-particle implicit-midpoint kinetic energy identities
@@ -41,12 +41,22 @@ lake build
    - Specific impulse positivity `Isp = T / (mdot * g0) > 0`
    - Exact anode efficiency conservation identity `eta_a = T^2 / (2 * mdot * Va * Ia) = (g0 * Isp * T) / (2 * Va * Ia)` (fractional and percentage)
    - Strict anti-monotonicity of uncapped wall lifetime `L_wall = t_wall / e_wall`
-   - Guarded denominator positivity (`NaN`/`Inf`-freedom), exact identity above clamp floors, and formal proof of the clamp-floor asymmetry at minimum inputs (`mdot = 1e-4 sccm, Va = 1 V, Ia = 0.05 A`)
+   - Guarded denominator positivity for rational inputs, exact identity above clamp floors, and formal proof of the clamp-floor asymmetry at minimum inputs (`mdot = 1e-4 sccm, Va = 1 V, Ia = 0.05 A`)
+
+5. **[ECDICorrection](GraPHICFormal/ECDICorrection.lean)** proves the exact equivalence of a four-hinge ReLU model and a five-knot interpolant, admissible rates, clipping and smoothing. The relative bound holds for identical histories of local inputs.
+6. **[ECDIRoundoff](GraPHICFormal/ECDIRoundoff.lean)** bounds interpolation error across segment changes and gives a sufficient error budget for long runs of the relaxation update. It assumes explicit per-operation residual bounds.
+7. **[TwinBounds](GraPHICFormal/TwinBounds.lean)** checks a restricted rational translation of the NumPy analytical head. Efficiency requires a power budget. A synthetic counterexample disproves a universal 100% cap. Additional results bound a shifted geometric mean under an exact product hypothesis.
+8. **[StabilityGuard](GraPHICFormal/StabilityGuard.lean)** bounds the five final classifier logits using 160 released weights and 15 affine constants. The logit perturbation bound is 3.538 times the maximum change in the last hidden features. It makes no claim about physical discharge stability.
+
+The 82 include public helper results. The [Noether experiment](noether_ecdi/README.md) and [manufactured coefficient certificate](../paper/certified_closures/control/Candidate.lean) are separate. Noether uses an isolated JAX, Mathlib and Lean environment.
 
 ## Empirical Audit
 
-Run the before-vs-after formal + empirical verification audit:
+From the repository root, check the proofs, four numerical audits and source bindings. Use the optional `--bundle` argument of `audit_twin_bounds.py` and `certify_stability_guard.py` for a fresh model verification.
 
 ```bash
-PYTHONPATH=modern/src:modern .venv/bin/python modern/scripts/audit_formal_invariants.py
+python modern/scripts/audit_formal_invariants.py
+python modern/scripts/audit_twin_bounds.py
+python modern/scripts/certify_stability_guard.py
+python modern/scripts/fit_ecdi_correction.py --control --check --out-dir modern/paper/certified_closures/control
 ```

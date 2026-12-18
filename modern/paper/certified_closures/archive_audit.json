@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "source": "MDO/scripts/run_3d3v_champion_signoff.py",
+  "cohort": {
+    "cft_hempt_cleanv2_s3_3d3v": [
+      "cv2_16d_s2_084",
+      "cv2_26d_s2_130",
+      "cv2_26d_s2_163"
+    ],
+    "cft_hempt_cleanv2_v3_prospective_32/signoff_3d3v/results": [
+      "cv2_v3p_05",
+      "cv2_v3p_06",
+      "cv2_v3p_11"
+    ]
+  },
+  "excluded_repeats": "cft_hempt_cleanv2_s3_3d3v_modes",
+  "settings": {
+    "nr": 32,
+    "nz": 64,
+    "max_mode": 4,
+    "particles": 128000,
+    "steps": 40000,
+    "dt_ps": 5.0,
+    "sim_time_ns": 200.0,
+    "prescribed_alpha": 0.0
+  },
+  "diagnostic": "Absolute azimuthal density-field covariance over modes 1 through 4 divided by max(ne * max(E_perp, 100 V/m), 1e12) in SI, clipped to [0,2], zero if inactive.",
+  "reduction": "21 snapshots from 100 to 200 ns inclusive, then weight by cylindrical node volume times mean density. Use mean density >= 1e14 m^-3 (assumed launch default) and B >= max(1 mT, 1% of peak). Exit cusp additionally requires z >= 0.7 z_exit.",
+  "scope": "Short modal runs. Absolute correlation is not signed mobility. No local Mach or unclamped rates were saved. The ceiling applies to unchanged inputs and weights only.",
+  "baseline_floor_all_nodes_float32": 0.008,
+  "preclamp_multiplier_max": 1.5,
+  "fixed_input_mean_upper_bound": 0.012000002,
+  "designs": [
+    {
+      "design_id": "cv2_16d_s2_084",
+      "json_sha256": "138becdbf6985b31a7beac4643335ca6e18caf9d180d382544fbb9f9f3aa08b7",
+      "npz_sha256": "a23405471df753c5dc521691320208b9ab5735cd7d36007061d8660a750cff6a",
+      "global": {
+        "active_nodes": 2126,
+        "alpha_eff": 0.07422203,
+        "alpha_ecdi": 0.008,
+        "ratio": 9.27775
+      },
+      "exit_cusp": {
+        "active_nodes": 879,
+        "alpha_eff": 0.06379756,
+        "alpha_ecdi": 0.008,
+        "ratio": 7.97469
+      }
+    },
+    {
+      "design_id": "cv2_26d_s2_130",
+      "json_sha256": "7f13c7dabf5de3f92b90922856712330964f328fa20a219c9b41ab7e7687c527",
+      "npz_sha256": "aeaf90a73136a684285ca0514f1d2ccba0d4834f04c340fa64b6623752fde105",
+      "global": {
+        "active_nodes": 2140,
+        "alpha_eff": 0.10614304,
+        "alpha_ecdi": 0.008,
+        "ratio": 13.26788
+      },
+      "exit_cusp": {
+        "active_nodes": 891,
+        "alpha_eff": 0.12263196,
+        "alpha_ecdi": 0.008,
+        "ratio": 15.32899
+      }
+    },
+    {
+      "design_id": "cv2_26d_s2_163",
+      "json_sha256": "b1dee5595f0e09a00a880d1773ad59c408fc3e607cb544e741a39e2f13b7506b",
+      "npz_sha256": "cc9d7cea054535e59108ed463e5a871feb9bf7b185b41adef7dc240ad06b1287",
+      "global": {
+        "active_nodes": 2052,
+        "alpha_eff": 0.05017766,
+        "alpha_ecdi": 0.008,
+        "ratio": 6.27221
+      },
+      "exit_cusp": {
+        "active_nodes": 823,
+        "alpha_eff": 0.04272318,
+        "alpha_ecdi": 0.008,
+        "ratio": 5.3404
+      }
+    },
+    {
+      "design_id": "cv2_v3p_05",
+      "json_sha256": "31f2b38acf2d7dc647b51c5d40fdf30d8cf9ca7f1681bc077684da58549958cd",
+      "npz_sha256": "31b42463401cb130dda542e5f6bcceba6cb27282a7265aa262a027c548572864",
+      "global": {
+        "active_nodes": 2137,
+        "alpha_eff": 0.11589336,
+        "alpha_ecdi": 0.008,
+        "ratio": 14.48667
+      },
+      "exit_cusp": {
+        "active_nodes": 887,
+        "alpha_eff": 0.09696478,
+        "alpha_ecdi": 0.008,
+        "ratio": 12.1206
+      }
+    },
+    {
+      "design_id": "cv2_v3p_06",
+      "json_sha256": "c17f59ba74c919e8ae7f931dbcdb0a6d3bf8dbc5d37ec78204b1d0d3fea9743d",
+      "npz_sha256": "ccebe1c05ba77d2b43f300a4520e7416fbf00e375e8c9596ce8db8455c9ed72d",
+      "global": {
+        "active_nodes": 2095,
+        "alpha_eff": 0.03176766,
+        "alpha_ecdi": 0.008,
+        "ratio": 3.97096
+      },
+      "exit_cusp": {
+        "active_nodes": 883,
+        "alpha_eff": 0.08385859,
+        "alpha_ecdi": 0.008,
+        "ratio": 10.48232
+      }
+    },
+    {
+      "design_id": "cv2_v3p_11",
+      "json_sha256": "fa196733b876f91533c0b588351487ec4bd67d7e8ff4600b6551bbba602f99cc",
+      "npz_sha256": "f1173a6c461e5e905d0a274679e153ad6e1bd79cd555ff588f54fce71f066b88",
+      "global": {
+        "active_nodes": 2137,
+        "alpha_eff": 0.07455304,
+        "alpha_ecdi": 0.008,
+        "ratio": 9.31913
+      },
+      "exit_cusp": {
+        "active_nodes": 885,
+        "alpha_eff": 0.05871836,
+        "alpha_ecdi": 0.008,
+        "ratio": 7.33979
+      }
+    }
+  ]
+}
