@@ -1,0 +1,68 @@
+# 1 | The question
+opening | Inside this little engine, xenon atoms lose electrons. | An electric field accelerates the ions out of the channel. | That stream of ions pushes a spacecraft the other way.
+stakes | Watch what happens near the white ceramic liner. | Ions that hit the wall can knock material loose. | A design that produces more thrust can also wear itself out sooner.
+title | How do you search thousands of possible engines when even a few microseconds of plasma can take an hour to compute? | That's the question behind GraPHIC.
+route | Follow design five from the drawing board to an AI prediction. | Then we'll test that prediction in a particle simulation.
+
+# 2 | Inside the solver
+loop | GraPHIC uses a technique called particle in cell, or PIC. | Each simulated particle represents a group of real electrons or ions. | The grid gives those particles a way to interact.
+deposit | Take one charged particle. | Its position determines how much charge it contributes to each nearby grid point. | Add those contributions across the plasma, and you have a map of charge.
+push | The solver uses that map to calculate electric fields. | The fields change the particles' velocities, the particles move, and the cycle begins again. | Monte Carlo sampling adds events like collisions and ionization.
+scale | Electrons move on much shorter timescales than heavy xenon ions. | In the run for design five, each step lasted eight picoseconds. | It took nearly two million steps to watch the exhaust develop.
+energy | Coarse grids can add artificial energy to the plasma. | GraPHIC's semi-implicit method couples the field update to the particle response, balancing the energy exchanged between them.
+energytest | In a closed test, the team made each cell thirty Debye lengths wide. | After a hundred thousand steps, the largest relative energy error with this method was under three parts in a trillion. | That's a test of numerical conservation.
+constants | The thruster simulations keep the physical ion mass and vacuum permittivity. | Speed has to come from the algorithms and the hardware.
+graph | Launching every operation separately costs time. | A CUDA graph records the sequence of GPU operations. | The host can then replay the whole step with one launch.
+fusion | The team also reduced data movement. | A multigrid solver works across several resolutions. | Fused kernels combine particle operations to save trips to GPU memory.
+ladder | On one H100, graph capture raised throughput from forty-nine to a hundred and thirty-six steps per second. | The optimized version reached four hundred and fifty, even with more detailed physics.
+
+# 3 | Testing the physics
+turner | How accurate is it? | In two standard helium discharges, the simulated ion density at the center was within one percent of the reference.
+spoke | A tougher test is to let a pattern emerge on its own. | In this Penning discharge, a bright arm of plasma sweeps around the center. | A fixed probe sees a pulse each time the arm passes.
+powis | This benchmark covers half a millisecond on a grid of two hundred and fifty-six cells per side. | That's twelve and a half million steps. | It uses a specialized explicit solver for this geometry.
+hardware | The same case took two hours and fifty-three minutes on a single V100. | An NVIDIA A100 brought that below two hours. | Eight H100 Mega processors finished in just over thirty minutes.
+agreement | Now overlay the density profiles from those runs. | The lines almost sit on top of each other. | The spoke rotated at about forty-three kilohertz across all five configurations.
+hall | A Hall thruster offers a comparison with hardware. | The peak axial ion speed came within five percent of a laser measurement.
+optics | In a gridded ion thruster, the question is whether the beam clears the accelerator grid. | The model also follows slow ions created by charge exchange, which can erode the metal.
+nozzle | A magnetic nozzle tests how plasma detaches from the field. | In electrospray, resolving close encounters between ions widened the predicted spray substantially.
+
+# 4 | Searching for better engines
+bore | For the design study, the team chose a cusped-field thruster. | The ceramic profile sets the channel shape. | Rings of permanent magnets shape the field that confines electrons inside it.
+variables | The first search varied sixteen inputs. | Allowing sloped magnet faces and tilted magnetization added ten more. | Varying the operating voltage brought the total to twenty-seven.
+wave | Ten thousand short simulations mapped the initial design space. | Cloud workers saved each result separately so interrupted batches could resume where they left off.
+trade | A design can be better in one respect and worse in another. | Here, each dot is a longer simulation. | As you move right, thrust increases. | Move up, and the plume gets narrower.
+twins | To isolate the effect of the magnets, the researchers kept the bore, ceramic, flow rate and voltage fixed. | They compared four shaped designs with versions using simple stepped rings.
+ab | In one pair, simulated anode efficiency rose from five percent to almost forty-five. | In another, the change was negligible. | The benefit depended on how the magnets and the bore worked together.
+lag | Anode current changes upstream. | The corresponding ions reach the far boundary later. | Correcting for that travel time improved the correlation between current and thrust.
+
+# 5 | Teaching the AI Twin
+corpus | Each tile here is an ion density field. | Nineteen hundred and twenty-six longer simulations, spanning three hundred to seven hundred volts, supplied the training and evaluation data.
+sample | One example pairs geometry and magnetic field inputs with six plasma fields. | It also records four quantities the models learn directly. | Thrust, anode current, plume divergence, and wall erosion.
+ensemble | Five neural networks learn this mapping. | Two were fine-tuned from earlier work and three were trained from scratch. | Their average gives a prediction. | Their disagreement offers a warning about uncertainty.
+formula | Other quantities follow from physical relationships. | Anode efficiency is thrust squared, divided by twice the mass flow rate times the electrical input power.
+holdout | On the reported inlier subset of three hundred and eighty-five held-out designs, the median thrust error was just over one thousandth of a newton. | Individual errors could be much larger.
+search | Next came a blind test. | The ensemble screened over eight thousand unseen designs in seven minutes on a laptop. | The team locked in their picks before running PIC.
+guard | Eleven of twenty-one trials completed. | Numerical checks stopped the other ten. | Scores on the successful cases alone miss this risk.
+
+# 6 | Three designs under test
+race | Here are three of the designs that completed the original study. | These are fresh recordings, starting with the seeded plasma. | Watch how the ions fill the channel before the exhaust reaches the edge of the simulation.
+wear | In the original trial, design eleven delivered the most thrust. | But its estimated wall life was only nineteen hours. | The study required at least a thousand. | Design five cleared that threshold.
+winner | Design five delivered twelve thousandths of a newton at forty-eight percent anode efficiency. | The ninety-four thousand hour figure extrapolates simulated erosion. | It's a projection, well beyond the time simulated.
+three | A two-dimensional model misses motion around the channel. | A separate three-dimensional check let angular variations emerge and measured the resulting electron transport in each design.
+repeat | In our new recordings, design five reached fifty-four percent efficiency. | Thrust for design eleven fell by thirty percent. | The cause is still open.
+spikes | Recording more frequently revealed twenty-three snapshots outside the voltage limits, all on the centerline. | We had to restart design eleven. | Those spikes deserve investigation.
+
+# 7 | Working in GraPHIC Studio
+studio | Now open design five in GraPHIC Studio. | All five models run locally. | The upper half shows electric potential, and the lower half shows electron density.
+cad | Switch to the engineering view. | The channel and the magnetic rings are drawn at the same scale in both directions. | The inspector lets you change the bore, the bevels and the direction of magnetization.
+voltage | Now raise the voltage to five hundred volts. | The Twin updates the fields and estimates the new performance. | These are fast predictions for this family of cusped-field thrusters.
+plan | Reset the design and choose where to run PIC. | Studio saves the inputs and the prediction together before the simulation starts.
+quick | Here's a sixty-step check on the local CPU. | The field maps appear, but Studio withholds the steady-state scores. | The plasma hasn't had time to develop.
+validate | Open the archived comparison. | The Twin predicted six point six three millinewtons. | PIC gave twelve point zero one. | The Twin underestimated thrust by forty-five percent, well outside the ensemble spread.
+maps | The two maps share a color scale. | The third shows the difference at matching grid points. | This lets you locate the error inside the thruster, even when a single performance number looks reasonable.
+learn | Qualified new runs can train a separate candidate model. | Imported comparisons stay out of training, and the active model stays in place.
+
+# 8 | From the code to the next test
+tools | GraPHIC also has a command line and a Python interface. | Run a quick test, build a campaign, or install Studio with the trained models.
+conclusion | The search narrowed thousands of designs to a shortlist. | For design five, the next test is to measure thrust and wall erosion on hardware.
+close | The useful result is a way to ask a sharper engineering question. | Which design is worth building, which prediction needs a better simulation, and what should we measure next?

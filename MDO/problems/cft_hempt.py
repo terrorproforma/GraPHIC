@@ -29,7 +29,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
@@ -843,6 +843,7 @@ class CFTHemptMDOProblem:
         fidelity: str = "tier0",
         device: str = "cuda",
         seed: int = 2022,
+        observe: Callable[[Any, int, int], None] | None = None,
     ) -> EvaluationResult:
         from cft_revival.pic2d.cross_sections_xe import CollisionSetConfig
         from cft_revival.pic2d.cut_cell import CutCellConfig, analytic_channel_volume_m3
@@ -1325,6 +1326,15 @@ class CFTHemptMDOProblem:
                 }
 
             trajectory: list[dict[str, Any]] = []
+            # Observe only at existing series boundaries. Keep the original run
+            # chunks, stability gates, diagnostic windows and RNG sequence.
+            progress = None
+            if observe is not None:
+                observe(sim, 0, n_steps)
+
+                def progress(sample: Any) -> None:
+                    observe(sim, sample.step, n_steps)
+
             chunk_us = pr.get("chunk_us")
             window_avg_fields = bool(params.get("_study_window_avg_fields", cathode_mode in ("brandt_reservoir", "spt100_midplume")))
             win_reset_done = False
@@ -1341,7 +1351,7 @@ class CFTHemptMDOProblem:
                         sim.backend.reset_diagnostics()
                         win_reset_done = True
                     step_this = min(chunk_steps, n_steps - done_steps)
-                    state = sim.run(steps=step_this, accumulate_from_step=(0 if win_reset_done else None))
+                    state = sim.run(steps=step_this, accumulate_from_step=(0 if win_reset_done else None), progress=progress)
                     done_steps += step_this
                     snap = _snapshot_metrics(state, prev_raw)
                     prev_raw = snap.pop("_raw")
@@ -1359,9 +1369,9 @@ class CFTHemptMDOProblem:
                     acc_start = int(round(0.75 * n_steps))
                     sim.backend.reset_diagnostics()
                     win_reset_done = True
-                    state = sim.run(steps=n_steps, accumulate_from_step=acc_start)
+                    state = sim.run(steps=n_steps, accumulate_from_step=acc_start, progress=progress)
                 else:
-                    state = sim.run(steps=n_steps)
+                    state = sim.run(steps=n_steps, progress=progress)
 
             diag = _extract_cft_2d_diagnostics(
                 sim.masks,
@@ -1638,6 +1648,7 @@ class CFTHempt27DMDOProblem(CFTHemptMDOProblem):
         fidelity: str = "tier0",
         device: str = "cuda",
         seed: int = 2022,
+        observe: Callable[[Any, int, int], None] | None = None,
     ) -> EvaluationResult:
         eval_params = dict(params)
         # Length-adaptive steady-state horizon for tier1 so long 48-66 mm channels ALWAYS reach steady state!
@@ -1648,4 +1659,4 @@ class CFTHempt27DMDOProblem(CFTHemptMDOProblem):
                 + float(eval_params["l_stage3_mm"])
             )
             eval_params["_study_target_us"] = round(max(8.0, min(16.0, 4.0 + 0.20 * l_tot)), 2)
-        return super().evaluate(design_id, eval_params, fidelity=fidelity, device=device, seed=seed)
+        return super().evaluate(design_id, eval_params, fidelity=fidelity, device=device, seed=seed, observe=observe)

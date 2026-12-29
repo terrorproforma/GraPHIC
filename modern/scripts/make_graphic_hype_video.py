@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """
-Generate the official 1920x1080 @ 30fps GraPHIC Cinema Launch Trailer (v5, narrative cut, long-hold reading pace)
+Legacy v5 trailer. Uses Stage 2 footage of designs 163 and 130.
+To generate First Light and the uncut Stage 4A runs from the repository root:
+    python modern/scripts/champion_film/render.py --captures out/champions/captures
+
+Generate the 1920x1080 @ 30fps GraPHIC Cinema Launch Trailer (v5, narrative cut, long-hold reading pace)
 with procedural 120 BPM Hans-Zimmer/sci-fi stereo soundtrack, true optical
 bloom, anamorphic lens flares, billboard-scale readable typography, and
 100% authentic GPU simulation footage & 3D volumetric renders.
@@ -32,7 +36,7 @@ from scipy.signal import butter, lfilter
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "out"
-OUT_VIDEO = OUT_DIR / "GraPHIC_hype_video.mp4"
+OUT_VIDEO = OUT_DIR / "GraPHIC_hype_video_v5_stage2.mp4"
 OUT_AUDIO = OUT_DIR / "hype_soundtrack_tmp.wav"
 
 W, H = 1920, 1080
